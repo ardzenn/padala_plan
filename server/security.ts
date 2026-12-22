@@ -70,27 +70,57 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
   return out
 }
 
-export function setSessionCookie(res: Response, token: string, isProd: boolean): void {
+/**
+ * Origins used by the Capacitor native shells. Requests from these origins are
+ * cross-site relative to the hosted API, so the session cookie must be
+ * SameSite=None; Secure for the WebView to store and resend it.
+ */
+export const NATIVE_APP_ORIGINS = ['https://localhost', 'capacitor://localhost']
+
+function firstHeaderValue(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return (value[0] ?? '').trim()
+  return (value ?? '').split(',')[0]?.trim() ?? ''
+}
+
+/** True when the request reached us over HTTPS (directly or via a trusted proxy such as Railway). */
+export function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true
+  if (firstHeaderValue(req.headers['x-forwarded-proto']).toLowerCase() === 'https') return true
+  return process.env.NODE_ENV === 'production'
+}
+
+/** True when the session cookie must be issued as SameSite=None; Secure. */
+export function shouldUseCrossSiteCookie(req: Request, isProd: boolean): boolean {
+  if (isProd) return true
+  if (isSecureRequest(req)) return true
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
+  return NATIVE_APP_ORIGINS.includes(origin)
+}
+
+function sessionCookieAttributes(req: Request, isProd: boolean): string[] {
+  if (shouldUseCrossSiteCookie(req, isProd)) {
+    return ['HttpOnly', 'SameSite=None', 'Secure', 'Path=/']
+  }
+  // Plain HTTP local dev / automated tests: Lax without Secure so the cookie is accepted.
+  return ['HttpOnly', 'SameSite=Lax', 'Path=/']
+}
+
+export function setSessionCookie(res: Response, token: string, req: Request, isProd: boolean): void {
   const attrs = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
-    'HttpOnly',
-    'SameSite=Lax',
-    'Path=/',
-    `Max-Age=${SESSION_TTL_SECONDS}`,
+    SESSION_COOKIE_NAME + '=' + encodeURIComponent(token),
+    ...sessionCookieAttributes(req, isProd),
+    'Max-Age=' + SESSION_TTL_SECONDS,
   ]
-  if (isProd) attrs.push('Secure')
   res.setHeader('Set-Cookie', attrs.join('; '))
 }
 
-export function clearSessionCookie(res: Response, isProd: boolean): void {
+export function clearSessionCookie(res: Response, req: Request, isProd: boolean): void {
+  // Clearing must use the same SameSite/Secure attributes the cookie was set with.
   const attrs = [
-    `${SESSION_COOKIE_NAME}=`,
-    'HttpOnly',
-    'SameSite=Lax',
-    'Path=/',
+    SESSION_COOKIE_NAME + '=',
+    ...sessionCookieAttributes(req, isProd),
     'Max-Age=0',
   ]
-  if (isProd) attrs.push('Secure')
   res.setHeader('Set-Cookie', attrs.join('; '))
 }
 

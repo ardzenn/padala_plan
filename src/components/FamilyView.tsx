@@ -4,6 +4,7 @@ import { monthLabel, php } from '../utils/format'
 import { appendVerifyLink, buildDigest, ordinal } from '../utils/smartEngine'
 import type { DigestLang } from '../utils/smartEngine'
 import type { CreateSnapshotResponse } from '../utils/api'
+import { buildVerifyShareUrl } from '../utils/api'
 import { MarkPaidModal, ReceiptLightbox } from './MarkPaidModal'
 import { TextSizeControl } from './TextSizeControl'
 
@@ -62,7 +63,7 @@ export function FamilyView({
     try {
       const snap = snapshot ?? (await onCreateVerifiedLink(lang))
       setSnapshot(snap)
-      const url = window.location.origin + snap.verifyUrl
+      const url = buildVerifyShareUrl(snap.verifyUrl)
       const text = appendVerifyLink(
         buildDigest({ familyName, monthTotalPhp, padalas, items, split, midRates: rates, synced }, lang),
         url,

@@ -4,6 +4,7 @@ import { CURRENCIES } from '../types'
 import { CURRENCY_META, FEE_SCALE, PROVIDER_COST_MODEL } from '../data/defaults'
 import type { FxState } from '../hooks/useFxRates'
 import type { AuthUser, CreateSnapshotResponse } from '../utils/api'
+import { buildVerifyShareUrl } from '../utils/api'
 import { money, monthLabel, num, php, rateDigits, round2, shortDate, todayIso, uid } from '../utils/format'
 import { parseReceipt, SAMPLE_RECEIPTS } from '../utils/receiptParser'
 import { appendVerifyLink, buildDigest, ordinal, watchTransfer } from '../utils/smartEngine'
@@ -256,7 +257,7 @@ export function SenderWorkspace({
     [familyName, monthTotalPhp, padalas, items, split, fx.rates, digestLang, user],
   )
 
-  const fullVerifyUrl = snapshot ? window.location.origin + snapshot.verifyUrl : null
+  const fullVerifyUrl = snapshot ? buildVerifyShareUrl(snapshot.verifyUrl) : null
   const synced = Boolean(user)
   const shareableDigest = appendVerifyLink(baseDigest, fullVerifyUrl, digestLang, synced)
 
@@ -298,7 +299,7 @@ async function handleGenerateLink() {
       try {
         const res = await onCreateVerifiedLink(digestLang)
         setSnapshot(res)
-        const url = window.location.origin + res.verifyUrl
+        const url = buildVerifyShareUrl(res.verifyUrl)
         textToCopy = appendVerifyLink(baseDigest, url, digestLang, synced)
       } catch {
         // Fallback to plain digest if link creation fails
@@ -909,7 +910,7 @@ async function handleGenerateLink() {
                   <span className="verified-pill">
                     {synced ? '✓ Verified Link Ready' : 'Local Preview Link (device-only until hosted)'} · Code {snapshot.shortHash}
                   </span>
-                  <p className="mono verified-url">{window.location.origin + snapshot.verifyUrl}</p>
+                  <p className="mono verified-url">{buildVerifyShareUrl(snapshot.verifyUrl)}</p>
                 </div>
                 <button
                   type="button"

@@ -226,6 +226,8 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
   const app = express()
   const isProd = config.nodeEnv === 'production'
 
+  // Railway terminates TLS at its edge; trust the first proxy hop so req.secure / req.ip are accurate.
+  app.set('trust proxy', 1)
   app.disable('x-powered-by')
   app.use(securityHeaders)
   app.use(createCorsMiddleware(config.corsOrigins))
@@ -508,7 +510,7 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
     }
 
     const token = signSessionToken({ uid: userId, hid: householdId, role: 'sender' }, config.sessionSecret)
-    setSessionCookie(res, token, isProd)
+    setSessionCookie(res, token, req, isProd)
 
     res.status(201).json({
       user: { id: userId, householdId, email: normalizedEmail, displayName, role: 'sender' },
@@ -530,7 +532,7 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
     }
 
     const token = signSessionToken({ uid: row.id, hid: row.household_id, role: row.role }, config.sessionSecret)
-    setSessionCookie(res, token, isProd)
+    setSessionCookie(res, token, req, isProd)
 
     res.json({
       user: {
@@ -544,8 +546,8 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
     })
   })
 
-  app.post('/api/auth/logout', (_req, res) => {
-    clearSessionCookie(res, isProd)
+  app.post('/api/auth/logout', (req, res) => {
+    clearSessionCookie(res, req, isProd)
     res.json({ ok: true })
   })
 
@@ -607,7 +609,7 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
     }
 
     const token = signSessionToken({ uid: userId, hid: invite.household_id, role: 'family' }, config.sessionSecret)
-    setSessionCookie(res, token, isProd)
+    setSessionCookie(res, token, req, isProd)
 
     res.status(201).json({
       user: {

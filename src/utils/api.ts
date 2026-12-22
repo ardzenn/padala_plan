@@ -2,6 +2,31 @@ import type { ActivityEntry, BudgetItem, Currency, Padala, RateAlert, Split } fr
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? ''
 
+/** Public hosted PadalaPlan deployment (serves both the PWA and the API). */
+export const HOSTED_APP_ORIGIN = 'https://padalaplan-production.up.railway.app'
+
+/** Origins the Capacitor native shells serve the bundled web app from. */
+const NATIVE_SHELL_ORIGINS = ['https://localhost', 'capacitor://localhost', 'ionic://localhost']
+
+/**
+ * Base URL for shareable links (e.g. /verify/<id>).
+ * Inside the Android/iOS app, window.location.origin is https://localhost, which nobody
+ * outside the device can open, so use the hosted deployment instead.
+ */
+export function getShareableBaseUrl(): string {
+  if (/^https?:\/\//i.test(API_BASE)) return API_BASE.replace(/\/+$/, '')
+  if (typeof window === 'undefined') return HOSTED_APP_ORIGIN
+  const origin = window.location.origin
+  if (NATIVE_SHELL_ORIGINS.includes(origin)) return HOSTED_APP_ORIGIN
+  return origin
+}
+
+/** Builds an absolute, shareable URL for a verified snapshot. Accepts an id or a '/verify/<id>' path. */
+export function buildVerifyShareUrl(snapshotIdOrPath: string): string {
+  const id = snapshotIdOrPath.replace(/^\/?verify\//, '').split(/[?#]/)[0]
+  return getShareableBaseUrl() + '/verify/' + id
+}
+
 export interface AuthUser {
   id: string
   householdId: string

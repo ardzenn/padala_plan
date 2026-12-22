@@ -619,3 +619,120 @@ describe('PadalaPlan Secure Backend API', () => {
     assert.equal(saw429, true, 'Expected 429 rate limit on repeated auth attempts')
   })
 })
+
+describe('Capacitor / cross-site session cookies and CORS', () => {
+  let server: Server
+  let baseUrl: string
+  let dbClose: () => void
+  const email = 'webview.sender@example.com'
+  const password = 'StrongPassword123!'
+
+  before(async () => {
+    const { app, db } = createApp({
+      dbPath: ':memory:',
+      sessionSecret: 'test-session-secret-0123456789abcdef',
+      nodeEnv: 'test',
+      authRateLimitMax: 100,
+      authRateLimitWindowMs: 60_000,
+    })
+    dbClose = () => db.close()
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const addr = server.address() as AddressInfo
+        baseUrl = 'http://127.0.0.1:' + addr.port
+        resolve()
+      })
+    })
+  })
+
+  after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    dbClose()
+  })
+
+  it('keeps SameSite=Lax without Secure for plain HTTP local dev', async () => {
+    const res = await fetch(baseUrl + '/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173' },
+      body: JSON.stringify({ email, password, displayName: 'Webview', familyName: 'Reyes Family', currency: 'USD' }),
+    })
+    assert.equal(res.status, 201)
+    const cookie = res.headers.get('set-cookie') ?? ''
+    assert.ok(cookie.includes('SameSite=Lax'), cookie)
+    assert.ok(!cookie.includes('Secure'), cookie)
+    assert.equal(res.headers.get('access-control-allow-origin'), 'http://localhost:5173')
+  })
+
+  for (const origin of ['https://localhost', 'capacitor://localhost']) {
+    it('issues SameSite=None; Secure cookie and CORS headers for ' + origin + ' behind HTTPS proxy', async () => {
+      const res = await fetch(baseUrl + '/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Forwarded-Proto': 'https' },
+        body: JSON.stringify({ email, password }),
+      })
+      assert.equal(res.status, 200)
+      const cookie = res.headers.get('set-cookie') ?? ''
+      assert.ok(cookie.includes('padala_session='), cookie)
+      assert.ok(cookie.includes('SameSite=None'), cookie)
+      assert.ok(cookie.includes('Secure'), cookie)
+      assert.ok(cookie.includes('HttpOnly'), cookie)
+      assert.ok(cookie.includes('Path=/'), cookie)
+      assert.equal(res.headers.get('access-control-allow-origin'), origin)
+      assert.equal(res.headers.get('access-control-allow-credentials'), 'true')
+
+      // The session cookie must authenticate a follow-up request from the native shell.
+      const sessionCookie = cookie.split(';')[0]
+      const me = await fetch(baseUrl + '/api/auth/me', {
+        headers: { Cookie: sessionCookie, Origin: origin, 'X-Forwarded-Proto': 'https' },
+      })
+      const meData = (await me.json()) as { user: { email: string } | null }
+      assert.equal(meData.user?.email, email)
+
+      // Logout must clear with matching SameSite=None; Secure attributes.
+      const out = await fetch(baseUrl + '/api/auth/logout', {
+        method: 'POST',
+        headers: { Cookie: sessionCookie, Origin: origin, 'X-Forwarded-Proto': 'https' },
+      })
+      const cleared = out.headers.get('set-cookie') ?? ''
+      assert.ok(cleared.includes('SameSite=None'), cleared)
+      assert.ok(cleared.includes('Secure'), cleared)
+      assert.ok(cleared.includes('Max-Age=0'), cleared)
+    })
+
+    it('answers CORS preflight from ' + origin, async () => {
+      const res = await fetch(baseUrl + '/api/auth/login', {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'content-type',
+        },
+      })
+      assert.equal(res.status, 204)
+      assert.equal(res.headers.get('access-control-allow-origin'), origin)
+      assert.equal(res.headers.get('access-control-allow-credentials'), 'true')
+    })
+  }
+
+  it('allows the hosted Railway web origin in CORS preflight', async () => {
+    const res = await fetch(baseUrl + '/api/auth/login', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://padalaplan-production.up.railway.app', 'Access-Control-Request-Method': 'POST' },
+    })
+    assert.equal(res.status, 204)
+    assert.equal(res.headers.get('access-control-allow-origin'), 'https://padalaplan-production.up.railway.app')
+    assert.equal(res.headers.get('access-control-allow-credentials'), 'true')
+  })
+
+  it('uses SameSite=None; Secure when X-Forwarded-Proto is https even without an Origin header', async () => {
+    const res = await fetch(baseUrl + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-Proto': 'https' },
+      body: JSON.stringify({ email, password }),
+    })
+    assert.equal(res.status, 200)
+    const cookie = res.headers.get('set-cookie') ?? ''
+    assert.ok(cookie.includes('SameSite=None'), cookie)
+    assert.ok(cookie.includes('Secure'), cookie)
+  })
+})

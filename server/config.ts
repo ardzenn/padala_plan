@@ -28,6 +28,7 @@ const DEFAULT_CORS_ORIGINS = [
   'capacitor://localhost',
   'http://localhost',
   'https://localhost',
+  'https://padalaplan-production.up.railway.app',
 ]
 
 export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
