@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-server
+data
+android
+ios
+.env
+.env.*
+!.env.example
+.git
+*.log
