@@ -78,6 +78,7 @@ export interface DigestSnapshotRow {
   created_at: string
   sha256_hash: string
   payload_json: string
+  expires_at: string | null
 }
 
 export interface InviteCodeRow {
@@ -189,7 +190,17 @@ export function initDatabase(dbPath: string): DatabaseSync {
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL,
       sha256_hash TEXT NOT NULL,
-      payload_json TEXT NOT NULL
+      payload_json TEXT NOT NULL,
+      expires_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS deletion_tombstones (
+      id TEXT PRIMARY KEY,
+      subject_kind TEXT NOT NULL CHECK(subject_kind IN ('user', 'household')),
+      subject_hash TEXT NOT NULL,
+      deleted_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      UNIQUE(subject_kind, subject_hash)
     );
 
     CREATE INDEX IF NOT EXISTS idx_users_household ON users(household_id);
@@ -198,6 +209,7 @@ export function initDatabase(dbPath: string): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_invites_household ON invite_codes(household_id);
     CREATE INDEX IF NOT EXISTS idx_activity_household ON activity_log(household_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_snapshots_household ON digest_snapshots(household_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_tombstones_expiry ON deletion_tombstones(expires_at);
   `)
 
   // Safe migrations for existing SQLite databases
@@ -205,8 +217,20 @@ export function initDatabase(dbPath: string): DatabaseSync {
   ensureColumn(db, 'bills', 'receipt_image', 'TEXT')
   ensureColumn(db, 'bills', 'paid_by', 'TEXT')
   ensureColumn(db, 'bills', 'paid_at', 'TEXT')
+  ensureColumn(db, 'digest_snapshots', 'expires_at', 'TEXT')
 
   return db
+}
+
+export const PROOF_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+export function proofLinkExpiresAt(createdAt: string): string {
+  return new Date(Date.parse(createdAt) + PROOF_LINK_TTL_MS).toISOString()
+}
+
+export function isProofLinkExpired(row: Pick<DigestSnapshotRow, 'created_at' | 'expires_at'>, nowIso = new Date().toISOString()): boolean {
+  const expiresAt = row.expires_at || proofLinkExpiresAt(row.created_at)
+  return expiresAt <= nowIso
 }
 
 export function logActivity(

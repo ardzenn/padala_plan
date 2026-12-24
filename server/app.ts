@@ -6,7 +6,7 @@ import type { NextFunction, Request, Response } from 'express'
 import { z } from 'zod'
 import { loadConfig } from './config.ts'
 import type { ServerConfig } from './config.ts'
-import { initDatabase, logActivity, seedDefaultBills } from './db.ts'
+import { initDatabase, isProofLinkExpired, logActivity, proofLinkExpiresAt, seedDefaultBills } from './db.ts'
 import type {
   ActivityLogRow,
   BillRow,
@@ -33,6 +33,9 @@ import {
 } from './security.ts'
 import { analyzeWithOptionalOpenAI, buildServerDigest } from './smartAnalyzer.ts'
 import { buildHouseholdCsv } from './csvExport.ts'
+import { deleteAccountNow } from './accountDeletion.ts'
+import { LEGAL_PATHS } from './legalConfig.ts'
+import { renderLegalHtml } from './legalHtml.ts'
 
 export interface AuthedUser {
   id: string
@@ -169,6 +172,12 @@ const analyzeSchema = z.object({
 const checkoutSchema = z.object({
   planId: z.enum(['family_monthly', 'family_yearly']),
   provider: z.enum(['paymongo', 'stripe']).default('paymongo'),
+})
+
+const deleteAccountSchema = z.object({
+  password: z.string().min(1).max(128),
+  confirm: z.literal('DELETE'),
+  acknowledgeHouseholdCascade: z.boolean().optional(),
 })
 
 export const BILLING_PLANS = [
@@ -549,6 +558,38 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
   app.post('/api/auth/logout', (req, res) => {
     clearSessionCookie(res, req, isProd)
     res.json({ ok: true })
+  })
+
+  app.post('/api/account/delete', authRateLimit, requireAuth, (req: AuthedRequest, res) => {
+    const parsed = deleteAccountSchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Password and DELETE confirmation are required' })
+      return
+    }
+    const user = req.user!
+    const row = db.prepare('SELECT * FROM users WHERE id = ? AND household_id = ?').get(user.id, user.householdId) as
+      | UserRow
+      | undefined
+    if (!row || !verifyPassword(parsed.data.password, row.password_hash, row.password_salt)) {
+      res.status(401).json({ error: 'Invalid password' })
+      return
+    }
+    if (row.role === 'sender' && parsed.data.acknowledgeHouseholdCascade !== true) {
+      res.status(400).json({
+        error: 'Household owner deletion permanently deletes the entire household. Confirm the cascade warning to continue.',
+      })
+      return
+    }
+
+    const result = deleteAccountNow(db, config.tombstoneSecret, row)
+    clearSessionCookie(res, req, isProd)
+    res.json({
+      ok: true,
+      deleted: true,
+      mode: result.mode,
+      householdDeleted: result.householdDeleted,
+      revokedProofLinks: result.revokedProofLinks,
+    })
   })
 
   app.get('/api/auth/me', (req, res) => {
@@ -1099,9 +1140,9 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
     const id = 'vrf-' + crypto.randomBytes(6).toString('hex')
 
     db.prepare(
-      `INSERT INTO digest_snapshots (id, household_id, created_by, created_at, sha256_hash, payload_json)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(id, user.householdId, user.displayName, createdAt, sha256Hash, payloadJson)
+      `INSERT INTO digest_snapshots (id, household_id, created_by, created_at, sha256_hash, payload_json, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, user.householdId, user.displayName, createdAt, sha256Hash, payloadJson, proofLinkExpiresAt(createdAt))
 
     logActivity(
       db,
@@ -1130,7 +1171,7 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
     const row = db
       .prepare('SELECT * FROM digest_snapshots WHERE id = ?')
       .get(snapshotId) as DigestSnapshotRow | undefined
-    if (!row) {
+    if (!row || isProofLinkExpired(row)) {
       res.status(404).json({ error: 'Verified summary not found' })
       return
     }
@@ -1215,6 +1256,20 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
 
     res.json({ received: true, provider })
   })
+
+  /* ---------------- Public compliance pages (no login; never redirect to landing) ---------------- */
+  for (const legalPath of LEGAL_PATHS) {
+    app.get(legalPath, (_req, res) => {
+      const html = renderLegalHtml(legalPath)
+      if (!html) {
+        res.status(404).json({ error: 'Not found' })
+        return
+      }
+      res.setHeader('Content-Type', 'text/html; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-cache')
+      res.status(200).send(html)
+    })
+  }
 
   /* ---------------- Static SPA serving (when dist/ exists) ---------------- */
   const distDir = path.resolve(process.cwd(), 'dist')

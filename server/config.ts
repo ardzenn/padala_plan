@@ -6,6 +6,7 @@ export interface ServerConfig {
   host: string
   dbPath: string
   sessionSecret: string
+  tombstoneSecret: string
   isDevSecret: boolean
   nodeEnv: string
   corsOrigins: string[]
@@ -52,6 +53,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     host: process.env.HOST ?? (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
     dbPath: process.env.PADALA_DB_PATH ?? process.env.DB_PATH ?? path.resolve(process.cwd(), 'data', 'padalaplan.db'),
     sessionSecret,
+    tombstoneSecret: process.env.TOMBSTONE_SECRET?.trim() || sessionSecret,
     isDevSecret,
     nodeEnv: process.env.NODE_ENV ?? 'development',
     corsOrigins: Array.from(new Set([...DEFAULT_CORS_ORIGINS, ...extraOrigins])),

@@ -3,7 +3,8 @@ import type { Currency } from '../types'
 import { CURRENCIES } from '../types'
 import { CURRENCY_META } from '../data/defaults'
 import type { ActiveInvite, AuthUser, HouseholdMember, RegisterInitialState, ServerHouseholdState } from '../utils/api'
-import { createInvite, joinFamily, loginUser, logoutUser, registerSender } from '../utils/api'
+import { createInvite, deleteAccount, joinFamily, loginUser, logoutUser, registerSender } from '../utils/api'
+import { clearClientStorage } from '../utils/clearClientStorage'
 
 type Tab = 'login' | 'register' | 'join'
 
@@ -18,6 +19,7 @@ export function AccountModal({
   currency,
   onAuthed,
   onSignedOut,
+  onAccountDeleted,
   onRefresh,
   onInviteCreated,
   localEntryCount = 0,
@@ -33,6 +35,7 @@ export function AccountModal({
   currency: Currency
   onAuthed: (user: AuthUser, state: ServerHouseholdState) => void
   onSignedOut: () => void
+  onAccountDeleted?: () => void
   onRefresh: () => Promise<void>
   onInviteCreated: (invite: ActiveInvite) => void
   /** Number of padala + budget entries currently stored locally on this device. */
@@ -54,6 +57,10 @@ export function AccountModal({
   const [error, setError] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [carryOver, setCarryOver] = useState(true)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deletePassword, setDeletePassword] = useState('')
+  const [deleteConfirm, setDeleteConfirm] = useState('')
+  const [ackCascade, setAckCascade] = useState(false)
 
   if (!open) return null
 
@@ -109,7 +116,37 @@ export function AccountModal({
     setBusy(true)
     try {
       await logoutUser()
+      await clearClientStorage()
       onSignedOut()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDeleteAccount = async () => {
+    setError(null)
+    if (deleteConfirm !== 'DELETE') {
+      setError('Type DELETE to confirm.')
+      return
+    }
+    if (user?.role === 'sender' && !ackCascade) {
+      setError('Confirm that deleting the owner account also deletes the full household.')
+      return
+    }
+    setBusy(true)
+    try {
+      await deleteAccount({
+        password: deletePassword,
+        confirm: 'DELETE',
+        acknowledgeHouseholdCascade: user?.role === 'sender' ? true : undefined,
+      })
+      await clearClientStorage()
+      setDeletePassword('')
+      setDeleteConfirm('')
+      setDeleteOpen(false)
+      ;(onAccountDeleted ?? onSignedOut)()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete account')
     } finally {
       setBusy(false)
     }
@@ -348,6 +385,80 @@ export function AccountModal({
             )}
 
             {error && <p className="modal-error" role="alert">{error}</p>}
+
+            <div className="danger-zone" data-testid="account-privacy-panel">
+              <p className="eyebrow">Account &amp; Privacy</p>
+              <p className="modal-note">
+                PadalaPlan is a manual household record-tracker only. It does not move money, connect to banks, verify transfers, or provide financial advice.
+              </p>
+              <p className="modal-note">
+                <a href="/privacy">Privacy Policy</a>
+                {' · '}
+                <a href="/terms">Terms of Service</a>
+                {' · '}
+                <a href="/account-deletion">Account deletion instructions</a>
+              </p>
+              {!deleteOpen ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => { setDeleteOpen(true); setError(null) }}
+                  data-testid="open-delete-account"
+                >
+                  Delete Account
+                </button>
+              ) : (
+                <div data-testid="delete-account-form">
+                  <p className="modal-note">
+                    {user.role === 'sender'
+                      ? 'Deleting the household owner account immediately and permanently deletes the entire shared household, including family access, remittance records, bills, savings, receipt history, and public proof links.'
+                      : 'Deleting your family-member account immediately removes your profile, credentials, and household access. Your identifiers are scrubbed from the remaining household view.'}
+                  </p>
+                  {user.role === 'sender' && (
+                    <label className="carry-over-option">
+                      <input
+                        type="checkbox"
+                        checked={ackCascade}
+                        onChange={(e) => setAckCascade(e.target.checked)}
+                        data-testid="modal-ack-household-cascade"
+                      />
+                      <span>I understand this permanently deletes the full household-pair record set.</span>
+                    </label>
+                  )}
+                  <label className="field">
+                    <span>Password</span>
+                    <input
+                      type="password"
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      data-testid="modal-delete-password"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Type DELETE to confirm</span>
+                    <input
+                      value={deleteConfirm}
+                      onChange={(e) => setDeleteConfirm(e.target.value)}
+                      data-testid="modal-delete-confirm"
+                    />
+                  </label>
+                  <div className="modal-actions">
+                    <button type="button" className="btn btn-ghost" onClick={() => setDeleteOpen(false)} disabled={busy}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => void handleDeleteAccount()}
+                      disabled={busy}
+                      data-testid="modal-confirm-delete-account"
+                    >
+                      {busy ? 'Deleting…' : 'Permanently delete account'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className="modal-actions">
               <button type="button" className="btn btn-ghost" onClick={() => void onRefresh()} disabled={busy}>

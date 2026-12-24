@@ -155,6 +155,14 @@ export async function logoutUser(): Promise<{ ok: boolean }> {
   return apiFetch('/api/auth/logout', { method: 'POST' })
 }
 
+export async function deleteAccount(input: {
+  password: string
+  confirm: 'DELETE'
+  acknowledgeHouseholdCascade?: boolean
+}): Promise<{ ok: boolean; deleted: boolean; mode: 'owner-cascade' | 'member-only'; householdDeleted: boolean }> {
+  return apiFetch('/api/account/delete', { method: 'POST', body: JSON.stringify(input) })
+}
+
 export async function joinFamily(input: {
   inviteCode: string
   email: string
