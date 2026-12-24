@@ -4,6 +4,7 @@ import { CURRENCIES } from '../types'
 import { CURRENCY_META } from '../data/defaults'
 import type { AuthUser } from '../utils/api'
 import { TextSizeControl } from './TextSizeControl'
+import { BrandMark } from './BrandMark'
 
 interface SegmentItem {
   id: ViewMode
@@ -84,28 +85,7 @@ export function Header({
           }}
           aria-label="PadalaPlan by ZENYX home"
         >
-          <svg className="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
-            <rect width="40" height="40" rx="11" fill="#0F2922" />
-            <circle cx="20" cy="20" r="14" fill="#FAF9F6" />
-            <path
-              d="M10.2 15.2a11.4 11.4 0 0 1 19.6 0"
-              fill="none"
-              stroke="#C2592B"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-            <text
-              x="20"
-              y="26.5"
-              textAnchor="middle"
-              fontFamily="Geist, system-ui, sans-serif"
-              fontWeight="700"
-              fontSize="18"
-              fill="#0F2922"
-            >
-              P
-            </text>
-          </svg>
+          <BrandMark />
           <span className="brand-text">
             <span className="brand-name">PadalaPlan</span>
             <span className="brand-sub">by ZENYX</span>

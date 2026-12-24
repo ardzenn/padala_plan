@@ -28,10 +28,12 @@ dist-ssr
 .env.*
 !.env.example
 dist-server
-data
+/data/
 
 *.keystore
 *.jks
+android/keystore.properties
+keystore.properties
 nul
 
 # Gate 1 A3 — private recovery material and encrypted backups (never commit)
