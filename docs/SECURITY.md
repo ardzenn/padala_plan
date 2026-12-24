@@ -24,7 +24,8 @@ PadalaPlan is designed around **bank-free privacy**:
 - Every OFW Sender owns a unique `household_id`.
 - Every database query for remittances, bills, invites, and household state filters explicitly by `household_id = req.user.householdId`.
 - Cross-household requests (e.g. `GET /api/households/:otherId/state`, `PATCH /api/bills/:otherBillId`, `DELETE /api/remittances/:otherId`) return `403 Forbidden` or `404 Not Found`.
-- **One-Time Family Invite Codes:** Senders generate expiring 24-hour codes (`PADALA-XXXX`). Redeeming a code via `POST /api/auth/join-family` creates a dedicated `family`-role account with its own password and marks the code permanently used.
+- **One-Time Family Invite Codes:** Senders generate expiring 24-hour codes (`PADALA-XXXX`). Only an HMAC-SHA256 hash is stored in SQLite. Redeeming a code via `POST /api/auth/join-family` creates a dedicated `family`-role account with its own password and marks the code permanently used.
+- **Authenticated Admission Fence:** `ADMISSION_OPEN` defaults to closed. New household registration requires a single-use hashed admission invite (`ADMIT-…`) issued by the local CLI (`npm run admission -- generate`). Caps default to 30 household pairs / 60 accounts and are enforced inside `BEGIN IMMEDIATE` transactions. There is no unauthenticated admin HTTP endpoint.
 - **Role Boundaries:**
   - `sender`: full control over remittances, budget split, bills, FX alerts, invites, and billing checkout.
   - `family`: read access to household padala/split/digest and permission to toggle bill `paid` status only. Attempting to edit bill amounts/names, FX alerts, or billing returns `403 Forbidden`.
@@ -33,7 +34,7 @@ PadalaPlan is designed around **bank-free privacy**:
 - **Security Headers:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and a restrictive `Content-Security-Policy`.
 - **Strict CORS Allowlist:** Only explicit localhost and Capacitor origins (`capacitor://localhost`, `http://localhost`, `https://localhost`, plus `CORS_ORIGINS`) receive CORS headers — no wildcard `*`.
 - **Input Validation & Size Limits:** Express JSON body limit capped at `100kb`, and every request payload is validated with `zod` schemas before touching SQLite.
-- **Auth Rate Limiting:** In-memory rate limiter protects `/api/auth/register`, `/api/auth/login`, and `/api/auth/join-family`, returning `429 Too Many Requests` with `Retry-After`.
+- **Auth Rate Limiting:** In-memory per-IP rate limiter protects `/api/auth/register`, `/api/auth/login`, `/api/auth/join-family`, and `/api/household/invite`, returning `429 Too Many Requests` with `Retry-After`.
 
 ---
 

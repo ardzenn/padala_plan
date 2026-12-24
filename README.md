@@ -58,6 +58,12 @@ Open `http://127.0.0.1:4331` — Express serves both the built PWA (`dist/`) and
 npm run test:api
 ```
 
+### 6. Issue a closed-beta admission invite (local CLI only)
+```bash
+ADMISSION_OPEN=true npm run admission -- generate --note "pair-1"
+```
+Plaintext invite codes are printed once. SQLite stores only HMAC hashes. Revoke with `npm run admission -- revoke --id <id>`.
+
 ---
 
 ## Environment Variables (`.env.example`)
@@ -67,6 +73,9 @@ npm run test:api
 | `PORT` / `HOST` | No | Server bind address (defaults to `127.0.0.1:4331`) |
 | `PADALA_DB_PATH` / `DB_PATH` | No | SQLite database file path (defaults to `./data/padalaplan.db`, or `/data/padalaplan.db` in Docker) |
 | `SESSION_SECRET` | Prod | 64-char hex secret for HMAC-signed HTTP-only session cookies |
+| `ADMISSION_OPEN` | No | Fail-closed master switch. Registration and invite redemption stay closed unless this is exactly `true` |
+| `ADMISSION_MAX_PAIRS` / `ADMISSION_MAX_ACCOUNTS` | No | Hard caps (defaults `30` / `60`) enforced atomically in SQLite |
+| `INVITE_CODE_PEPPER` | No | Optional HMAC pepper for invite hashes (defaults to `SESSION_SECRET`) |
 | `CORS_ORIGINS` | No | Extra allowed origins (localhost & Capacitor origins allowed by default) |
 | `OPENAI_API_KEY` | No | Optional server-side key for `gpt-6.3-astra` on `POST /api/ai/analyze` (falls back to local smart engine if unset) |
 | `PAYMONGO_SECRET_KEY` / `PAYMONGO_WEBHOOK_SECRET` | No | Optional PayMongo billing integration (GCash, Maya, PH cards) |
