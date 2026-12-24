@@ -12,7 +12,13 @@
     "start:server": "node dist-server/index.js",
     "cap:sync": "npm run build && npx cap sync",
     "test:api": "tsx --test server/api.test.ts server/admission.test.ts",
+    "test:backup": "tsx --test scripts/ops/backup.test.ts",
+    "test": "npm run test:api && npm run test:backup",
     "admission": "tsx server/admissionCli.ts",
+    "ops:keygen": "node scripts/ops/generate-recovery-keypair.mjs",
+    "ops:backup": "node scripts/ops/encrypted-backup.mjs",
+    "ops:restore-drill": "node scripts/ops/restore-drill.mjs",
+    "ops:prune-backups": "node scripts/ops/prune-backups.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },

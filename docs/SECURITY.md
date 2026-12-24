@@ -52,3 +52,4 @@ Before hosting PadalaPlan publicly for real paying users:
    - Set `PAYMONGO_SECRET_KEY` + `PAYMONGO_WEBHOOK_SECRET` (or `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET`).
    - `POST /api/billing/webhook` already captures the raw request body and verifies HMAC-SHA256 signatures with `crypto.timingSafeEqual`; wire the verified event handler to update `households.plan` idempotently on `subscription.activated` / `invoice.paid`.
 6. **Observability & Audit Logs:** Add structured logging (redacting cookies, passwords, and tokens) and error monitoring (e.g. Sentry).
+7. **Encrypted backups (Gate 1 A3) stay OFF until the enablement gate passes.** Recovery uses dual-location offline custody (password manager + encrypted USB/paper). The server may hold only the owner public key. See [docs/ops/gate1-a3-recovery-custody-runbook.md](./ops/gate1-a3-recovery-custody-runbook.md).
