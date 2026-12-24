@@ -77,6 +77,57 @@ export function appendTombstone(ledgerPath, entry) {
 }
 
 /**
+ * Load PR #6 `deletion_tombstones` rows into the A3 ledger shape.
+ * Accepts legacy `user` kinds and maps them to `account`.
+ *
+ * @param {string} dbPath
+ * @returns {{ format: string, kdf: string, entries: Array<{ kind: 'account' | 'household', hash: string, deletedAt: string }> }}
+ */
+export function loadTombstonesFromDatabase(dbPath) {
+  if (!fs.existsSync(dbPath)) {
+    throw new BackupError(`Tombstone database not found: ${dbPath}`, 'MISSING_TOMBSTONE_DB')
+  }
+
+  const db = new DatabaseSync(dbPath, { readOnly: true })
+  try {
+    if (!tableExists(db, 'deletion_tombstones')) {
+      return { format: TOMBSTONE_FORMAT, kdf: 'HMAC-SHA256', entries: [] }
+    }
+    const rows = db.prepare('SELECT subject_kind, subject_hash, deleted_at FROM deletion_tombstones').all()
+    const entries = []
+    for (const row of rows) {
+      const rawKind = String(row.subject_kind)
+      const kind = rawKind === 'user' ? 'account' : rawKind
+      const hash = String(row.subject_hash)
+      const deletedAt = String(row.deleted_at)
+      if ((kind !== 'account' && kind !== 'household') || !/^[0-9a-f]{64}$/.test(hash) || !deletedAt) {
+        throw new BackupError('deletion_tombstones contains a malformed row.', 'INVALID_TOMBSTONE_LEDGER')
+      }
+      entries.push({ kind, hash, deletedAt })
+    }
+    return { format: TOMBSTONE_FORMAT, kdf: 'HMAC-SHA256', entries }
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * @param {{ entries: Array<{ kind: 'account' | 'household', hash: string, deletedAt: string }> }} left
+ * @param {{ entries: Array<{ kind: 'account' | 'household', hash: string, deletedAt: string }> }} right
+ */
+export function mergeTombstoneLedgers(left, right) {
+  const seen = new Set()
+  const entries = []
+  for (const entry of [...left.entries, ...right.entries]) {
+    const key = `${entry.kind}:${entry.hash}:${entry.deletedAt}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    entries.push(entry)
+  }
+  return { format: TOMBSTONE_FORMAT, kdf: 'HMAC-SHA256', entries }
+}
+
+/**
  * Replay opaque deletion tombstones against a restored database so deleted
  * accounts/households cannot resurrect from an older encrypted backup.
  *

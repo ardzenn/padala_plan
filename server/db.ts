@@ -79,6 +79,7 @@ export interface DigestSnapshotRow {
   created_at: string
   sha256_hash: string
   payload_json: string
+  expires_at: string | null
 }
 
 export interface InviteCodeRow {
@@ -101,6 +102,45 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, definitio
 
 function tableColumns(db: DatabaseSync, table: string): string[] {
   return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name)
+}
+
+function migrateDeletionTombstoneKinds(db: DatabaseSync): void {
+  const cols = tableColumns(db, 'deletion_tombstones')
+  if (cols.length === 0) return
+  const tableSql = (
+    db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'deletion_tombstones'`).get() as
+      | { sql: string }
+      | undefined
+  )?.sql
+  if (tableSql?.includes("'account'")) {
+    db.prepare(`UPDATE deletion_tombstones SET subject_kind = 'account' WHERE subject_kind = 'user'`).run()
+    return
+  }
+
+  db.exec('PRAGMA foreign_keys = OFF;')
+  db.exec(`
+    CREATE TABLE deletion_tombstones_aligned (
+      id TEXT PRIMARY KEY,
+      subject_kind TEXT NOT NULL CHECK(subject_kind IN ('account', 'household')),
+      subject_hash TEXT NOT NULL,
+      deleted_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      UNIQUE(subject_kind, subject_hash)
+    );
+  `)
+  db.exec(`
+    INSERT INTO deletion_tombstones_aligned (id, subject_kind, subject_hash, deleted_at, expires_at)
+    SELECT id,
+           CASE WHEN subject_kind = 'user' THEN 'account' ELSE subject_kind END,
+           subject_hash,
+           deleted_at,
+           expires_at
+    FROM deletion_tombstones;
+  `)
+  db.exec('DROP TABLE deletion_tombstones;')
+  db.exec('ALTER TABLE deletion_tombstones_aligned RENAME TO deletion_tombstones;')
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tombstones_expiry ON deletion_tombstones(expires_at);')
+  db.exec('PRAGMA foreign_keys = ON;')
 }
 
 function migrateFamilyInviteHashes(db: DatabaseSync, pepper: string): void {
@@ -263,7 +303,17 @@ export function initDatabase(dbPath: string, inviteCodePepper = 'padalaplan-invi
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL,
       sha256_hash TEXT NOT NULL,
-      payload_json TEXT NOT NULL
+      payload_json TEXT NOT NULL,
+      expires_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS deletion_tombstones (
+      id TEXT PRIMARY KEY,
+      subject_kind TEXT NOT NULL CHECK(subject_kind IN ('account', 'household')),
+      subject_hash TEXT NOT NULL,
+      deleted_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      UNIQUE(subject_kind, subject_hash)
     );
 
     CREATE INDEX IF NOT EXISTS idx_users_household ON users(household_id);
@@ -273,6 +323,7 @@ export function initDatabase(dbPath: string, inviteCodePepper = 'padalaplan-invi
     CREATE INDEX IF NOT EXISTS idx_admission_invites_hash ON admission_invites(code_hash);
     CREATE INDEX IF NOT EXISTS idx_activity_household ON activity_log(household_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_snapshots_household ON digest_snapshots(household_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_tombstones_expiry ON deletion_tombstones(expires_at);
   `)
 
   // Safe migrations for existing SQLite databases
@@ -280,9 +331,22 @@ export function initDatabase(dbPath: string, inviteCodePepper = 'padalaplan-invi
   ensureColumn(db, 'bills', 'receipt_image', 'TEXT')
   ensureColumn(db, 'bills', 'paid_by', 'TEXT')
   ensureColumn(db, 'bills', 'paid_at', 'TEXT')
+  ensureColumn(db, 'digest_snapshots', 'expires_at', 'TEXT')
   migrateFamilyInviteHashes(db, inviteCodePepper)
+  migrateDeletionTombstoneKinds(db)
 
   return db
+}
+
+export const PROOF_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+export function proofLinkExpiresAt(createdAt: string): string {
+  return new Date(Date.parse(createdAt) + PROOF_LINK_TTL_MS).toISOString()
+}
+
+export function isProofLinkExpired(row: Pick<DigestSnapshotRow, 'created_at' | 'expires_at'>, nowIso = new Date().toISOString()): boolean {
+  const expiresAt = row.expires_at || proofLinkExpiresAt(row.created_at)
+  return expiresAt <= nowIso
 }
 
 export function logActivity(

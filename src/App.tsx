@@ -12,6 +12,8 @@ import { FamilyView } from './components/FamilyView'
 import { VerifyPage } from './components/VerifyPage'
 import { AccountModal } from './components/AccountModal'
 import { HelpCenter } from './components/HelpCenter'
+import { LegalPage } from './components/LegalPage'
+import { clearClientStorage } from './utils/clearClientStorage'
 import type { DigestLang } from './utils/smartEngine'
 import type {
   ActiveInvite,
@@ -34,26 +36,37 @@ import {
   updateSplit,
 } from './utils/api'
 
-function parseRouteFromLocation(): { verifyId: string | null; helpSlug: string | null } {
+function parseLegalPath(path: string): '/privacy' | '/terms' | '/account-deletion' | null {
+  if (path === '/privacy' || path === '/terms' || path === '/account-deletion') return path
+  return null
+}
+
+function parseRouteFromLocation(): {
+  verifyId: string | null
+  helpSlug: string | null
+  legalPath: '/privacy' | '/terms' | '/account-deletion' | null
+} {
   const path = window.location.pathname
   const hash = window.location.hash
+  const legalPath = parseLegalPath(path)
+  if (legalPath) return { verifyId: null, helpSlug: null, legalPath }
   if (path.startsWith('/verify/')) {
     const id = path.replace(/^\/verify\//, '').split('/')[0]?.trim()
-    if (id) return { verifyId: id, helpSlug: null }
+    if (id) return { verifyId: id, helpSlug: null, legalPath: null }
   }
   if (hash.startsWith('#verify/')) {
     const id = hash.replace(/^#verify\//, '').split('/')[0]?.trim()
-    if (id) return { verifyId: id, helpSlug: null }
+    if (id) return { verifyId: id, helpSlug: null, legalPath: null }
   }
   if (path === '/help' || path.startsWith('/help/')) {
     const slug = path.replace(/^\/help\/?/, '').trim() || 'about-padalaplan'
-    return { verifyId: null, helpSlug: slug }
+    return { verifyId: null, helpSlug: slug, legalPath: null }
   }
   if (hash === '#help' || hash.startsWith('#help/')) {
     const slug = hash.replace(/^#help\/?/, '').trim() || 'about-padalaplan'
-    return { verifyId: null, helpSlug: slug }
+    return { verifyId: null, helpSlug: slug, legalPath: null }
   }
-  return { verifyId: null, helpSlug: null }
+  return { verifyId: null, helpSlug: null, legalPath: null }
 }
 
 export default function App() {
@@ -77,12 +90,16 @@ export default function App() {
   const [helpSlug, setHelpSlug] = useState<string>('about-padalaplan')
   const [verifyId, setVerifyId] = useState<string | null>(() => parseRouteFromLocation().verifyId)
   const [standaloneHelp, setStandaloneHelp] = useState<boolean>(() => Boolean(parseRouteFromLocation().helpSlug))
+  const [legalPath, setLegalPath] = useState<'/privacy' | '/terms' | '/account-deletion' | null>(
+    () => parseRouteFromLocation().legalPath,
+  )
   const [parserPrefill, setParserPrefill] = useState<{ text: string; nonce: number } | null>(null)
 
   useEffect(() => {
     const syncFromUrl = () => {
       const r = parseRouteFromLocation()
       setVerifyId(r.verifyId)
+      setLegalPath(r.legalPath)
       if (r.helpSlug) {
         setHelpSlug(r.helpSlug)
         if (!user && !demoMode) {
@@ -217,6 +234,7 @@ export default function App() {
 
   const handleBackHome = () => {
     setVerifyId(null)
+    setLegalPath(null)
     setStandaloneHelp(false)
     if (!user) {
       setDemoMode(false)
@@ -427,6 +445,62 @@ export default function App() {
     }
   }
 
+  const finishSignedOut = () => {
+    setUser(null)
+    setDemoMode(false)
+    setMembers([])
+    setActiveInvites([])
+    setServerActivity([])
+    setAccountOpen(false)
+    setState(DEFAULT_STATE)
+    void clearClientStorage()
+    navigateTo('/')
+  }
+
+  /* ---------------- Render: Public compliance pages ---------------- */
+  if (legalPath) {
+    return (
+      <>
+        <LegalPage
+          path={legalPath}
+          user={user}
+          onBackHome={handleBackHome}
+          onDeleted={() => {
+            setUser(null)
+            setDemoMode(false)
+            setMembers([])
+            setActiveInvites([])
+            setServerActivity([])
+            setAccountOpen(false)
+            setState(DEFAULT_STATE)
+            void clearClientStorage()
+          }}
+          onRequestSignIn={() => openAuthModal('login')}
+        />
+        <AccountModal
+          open={accountOpen}
+          initialTab={accountInitialTab}
+          onClose={() => setAccountOpen(false)}
+          user={user}
+          householdName={state.familyName}
+          members={members}
+          activeInvites={activeInvites}
+          currency={state.currency}
+          onAuthed={(u, s) => {
+            setUser(u)
+            setDemoMode(false)
+            applyServerState(s, u.role)
+            setAccountOpen(false)
+          }}
+          onSignedOut={finishSignedOut}
+          onAccountDeleted={finishSignedOut}
+          onRefresh={async () => {}}
+          onInviteCreated={(inv) => setActiveInvites((prev) => [inv, ...prev])}
+        />
+      </>
+    )
+  }
+
   /* ---------------- Render: Public Verify Page ---------------- */
   if (verifyId) {
     return (
@@ -491,12 +565,8 @@ export default function App() {
             setAccountOpen(false)
             navigateTo('/')
           }}
-          onSignedOut={() => {
-            setUser(null)
-            setMembers([])
-            setActiveInvites([])
-            setAccountOpen(false)
-          }}
+          onSignedOut={finishSignedOut}
+          onAccountDeleted={finishSignedOut}
           onRefresh={async () => {}}
           onInviteCreated={(inv) => setActiveInvites((prev) => [inv, ...prev])}
         />
@@ -541,12 +611,8 @@ export default function App() {
             setAccountOpen(false)
             navigateTo('/')
           }}
-          onSignedOut={() => {
-            setUser(null)
-            setMembers([])
-            setActiveInvites([])
-            setAccountOpen(false)
-          }}
+          onSignedOut={finishSignedOut}
+          onAccountDeleted={finishSignedOut}
           onRefresh={async () => {}}
           onInviteCreated={(inv) => setActiveInvites((prev) => [inv, ...prev])}
         />
@@ -678,6 +744,15 @@ export default function App() {
             >
               Help Center
             </button>
+            <a className="foot-link-btn" href="/privacy">
+              Privacy
+            </a>
+            <a className="foot-link-btn" href="/terms">
+              Terms
+            </a>
+            <a className="foot-link-btn" href="/account-deletion">
+              Delete account
+            </a>
             <button
               type="button"
               className="foot-link-btn"
@@ -705,15 +780,8 @@ export default function App() {
           setAccountOpen(false)
           flashNotice(`Signed in as ${u.displayName}`)
         }}
-        onSignedOut={() => {
-          setUser(null)
-          setDemoMode(false)
-          setMembers([])
-          setActiveInvites([])
-          setServerActivity([])
-          setAccountOpen(false)
-          navigateTo('/')
-        }}
+        onSignedOut={finishSignedOut}
+        onAccountDeleted={finishSignedOut}
         onRefresh={async () => {
           if (!user) return
           const s = await fetchHouseholdState()

@@ -16,7 +16,7 @@ import { assertNoPrivateRecoveryMaterial } from './lib/gate.mjs'
 import { loadPrivateKeyFromFile } from './lib/keys.mjs'
 import { BACKUP_SUFFIX, MANIFEST_SUFFIX } from './lib/retention.mjs'
 import { integrityCheck } from './lib/sqlite-snapshot.mjs'
-import { loadTombstoneLedger, replayTombstones } from './lib/tombstones.mjs'
+import { loadTombstoneLedger, loadTombstonesFromDatabase, mergeTombstoneLedgers, replayTombstones } from './lib/tombstones.mjs'
 
 /**
  * @param {Record<string, string | boolean>} args
@@ -29,18 +29,19 @@ export function runRestoreDrill(args, env = process.env) {
   const privateKeyFile = argString(args, 'private-key-file')
   const targetDir = argString(args, 'target-dir')
   const tombstoneLedger = argString(args, 'tombstone-ledger')
+  const tombstoneDb = argString(args, 'tombstone-db')
   const tombstonePepperFile = argString(args, 'tombstone-pepper-file')
   const manifestPathArg = argString(args, 'manifest')
 
   if (!backupPath || !privateKeyFile || !targetDir) {
     throw new BackupError(
-      'Usage: node scripts/ops/restore-drill.mjs --backup <file.padala-backup> --private-key-file <offline-recovery-private.key> --target-dir <isolated-dir> --tombstone-ledger <ledger.json> --tombstone-pepper-file <pepper>',
+      'Usage: node scripts/ops/restore-drill.mjs --backup <file.padala-backup> --private-key-file <offline-recovery-private.key> --target-dir <isolated-dir> --tombstone-pepper-file <pepper> [--tombstone-ledger <ledger.json>] [--tombstone-db <live-or-exported.db>]',
       'USAGE',
     )
   }
-  if (!tombstoneLedger || !tombstonePepperFile) {
+  if ((!tombstoneLedger && !tombstoneDb) || !tombstonePepperFile) {
     throw new BackupError(
-      'Restore drill requires --tombstone-ledger and --tombstone-pepper-file so deleted accounts cannot resurrect.',
+      'Restore drill requires --tombstone-pepper-file and either --tombstone-ledger or --tombstone-db so deleted accounts cannot resurrect.',
       'MISSING_TOMBSTONES',
     )
   }
@@ -101,7 +102,10 @@ export function runRestoreDrill(args, env = process.env) {
     throw new BackupError(`SQLite integrity_check failed after decrypt: ${before}`, 'INTEGRITY_FAILED')
   }
 
-  const ledger = loadTombstoneLedger(tombstoneLedger)
+  const emptyLedger = { format: 'padala-tombstone-v1', kdf: 'HMAC-SHA256', entries: [] }
+  const fileLedger = tombstoneLedger ? loadTombstoneLedger(tombstoneLedger) : emptyLedger
+  const dbLedger = tombstoneDb ? loadTombstonesFromDatabase(path.resolve(tombstoneDb)) : emptyLedger
+  const ledger = mergeTombstoneLedgers(fileLedger, dbLedger)
   const pepper = fs.readFileSync(tombstonePepperFile)
   const replay = replayTombstones(restoredPath, ledger, pepper, manifest.createdAt)
 

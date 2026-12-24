@@ -19,6 +19,7 @@ import {
   generateRecoveryKeyPair,
 } from './lib/keys.mjs'
 import { appendTombstone, tombstoneHash } from './lib/tombstones.mjs'
+import { hashTombstoneSubject } from '../../server/tombstone.ts'
 import { integrityCheck } from './lib/sqlite-snapshot.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -246,6 +247,87 @@ describe('Gate 1 A3 encrypted backup, custody, and restore drill', () => {
     assert.equal(deletedHousehold, undefined)
     assert.equal(deletedUser, undefined)
     assert.equal(deletedRemit, undefined)
+    assert.equal((keptHousehold as { id: string }).id, ids.keepHouseholdId)
+  })
+
+  it('replays PR #6 deletion_tombstones rows so a restore drill cannot resurrect deleted accounts', () => {
+    const keys = generateRecoveryKeyPair()
+    const dbPath = path.join(workDir, 'tombstone-table.db')
+    const ids = seedHouseholdDb(dbPath)
+    const backupDir = path.join(workDir, 'backups-tombstone-table')
+    const restoreDir = path.join(workDir, 'restore-tombstone-table')
+    const pepper = 'test-tombstone-secret-0123456789abcdef'
+    const pepperPath = path.join(workDir, 'pepper-tombstone-table')
+    const privateKeyPath = path.join(workDir, 'tombstone-table-private.key')
+
+    fs.writeFileSync(pepperPath, pepper, { mode: 0o600 })
+    fs.writeFileSync(privateKeyPath, exportPrivateKeyPem(keys.privateKey), { mode: 0o600 })
+
+    assert.equal(
+      hashTombstoneSubject(pepper, 'household', ids.deleteHouseholdId),
+      tombstoneHash(pepper, 'household', ids.deleteHouseholdId),
+    )
+    assert.equal(
+      hashTombstoneSubject(pepper, 'account', ids.deleteUserId),
+      tombstoneHash(pepper, 'account', ids.deleteUserId),
+    )
+
+    const backup = runEncryptedBackup(
+      {
+        BACKUPS_ENABLED: 'true',
+        PADALA_DB_PATH: dbPath,
+        BACKUP_DIR: backupDir,
+        BACKUP_OWNER_PUBLIC_KEY: exportPublicKeySpkiBase64(keys.publicKey),
+      },
+      new Date('2026-12-01T00:00:00.000Z'),
+    )
+
+    const live = new DatabaseSync(dbPath)
+    live.prepare(
+      `INSERT INTO deletion_tombstones (id, subject_kind, subject_hash, deleted_at, expires_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(
+      'tmb-household',
+      'household',
+      hashTombstoneSubject(pepper, 'household', ids.deleteHouseholdId),
+      '2026-12-10T00:00:00.000Z',
+      '2027-01-09T00:00:00.000Z',
+    )
+    live.prepare(
+      `INSERT INTO deletion_tombstones (id, subject_kind, subject_hash, deleted_at, expires_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(
+      'tmb-account',
+      'account',
+      hashTombstoneSubject(pepper, 'account', ids.deleteUserId),
+      '2026-12-10T00:00:00.000Z',
+      '2027-01-09T00:00:00.000Z',
+    )
+    live.prepare('DELETE FROM households WHERE id = ?').run(ids.deleteHouseholdId)
+    live.close()
+
+    const restored = runRestoreDrill(
+      {
+        backup: backup.backupPath,
+        'private-key-file': privateKeyPath,
+        'target-dir': restoreDir,
+        'tombstone-db': dbPath,
+        'tombstone-pepper-file': pepperPath,
+      },
+      { PADALA_DB_PATH: dbPath },
+    )
+
+    assert.equal(restored.integrityCheck, 'ok')
+    assert.ok(restored.purgedHouseholds >= 1)
+
+    const db = new DatabaseSync(restored.restoredPath, { readOnly: true })
+    const deletedHousehold = db.prepare('SELECT id FROM households WHERE id = ?').get(ids.deleteHouseholdId)
+    const deletedUser = db.prepare('SELECT id FROM users WHERE id = ?').get(ids.deleteUserId)
+    const keptHousehold = db.prepare('SELECT id FROM households WHERE id = ?').get(ids.keepHouseholdId)
+    db.close()
+
+    assert.equal(deletedHousehold, undefined)
+    assert.equal(deletedUser, undefined)
     assert.equal((keptHousehold as { id: string }).id, ids.keepHouseholdId)
   })
 

@@ -221,6 +221,15 @@ export function LandingPage({
             <button type="button" className="landing-link-btn" onClick={onTryDemo}>
               Interactive Demo
             </button>
+            <a className="landing-link-btn" href="/privacy">
+              Privacy
+            </a>
+            <a className="landing-link-btn" href="/terms">
+              Terms
+            </a>
+            <a className="landing-link-btn" href="/account-deletion">
+              Delete account
+            </a>
             <button type="button" className="landing-link-btn" onClick={onLogin}>
               Log in
             </button>
