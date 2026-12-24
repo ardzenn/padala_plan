@@ -34,3 +34,13 @@ data
 *.jks
 nul
 
+# Gate 1 A3 — private recovery material and encrypted backups (never commit)
+*.key
+*.pem
+recovery-private*
+offline-recovery/
+backups/
+*.padala-backup
+tombstone-pepper*
+ops-local/
+

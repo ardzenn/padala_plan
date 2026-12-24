@@ -20,6 +20,8 @@ The included `Dockerfile` builds both the React PWA (`dist/`) and the Express + 
 
 *(Optional)* Add `OPENAI_API_KEY`, `PAYMONGO_SECRET_KEY`, or `STRIPE_SECRET_KEY` later if you enable cloud AI analysis or live billing.
 
+**Backups:** leave `BACKUPS_ENABLED` unset or `false`. Do not put a private recovery key in Railway variables. Gate 1 A3 custody and restore drill: [docs/ops/gate1-a3-recovery-custody-runbook.md](./ops/gate1-a3-recovery-custody-runbook.md).
+
 ---
 
 ## Option A — Railway (Fastest, ~3 minutes)
