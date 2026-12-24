@@ -4,10 +4,13 @@ import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
 import { createApp } from './app.ts'
 import {
+  DATA_PRIVACY_CONTACT_LINE,
   DPO_EMAIL,
   NO_FINANCIAL_FEATURES_STATEMENT,
+  NPC_DPO_REGISTRATION_NOTE,
   OPERATOR_ADDRESS,
   OPERATOR_LEGAL_NAME,
+  OPERATOR_PLACEHOLDERS,
   SUPPORT_EMAIL,
 } from './legalConfig.ts'
 import { hashTombstoneSubject, tombstoneContainsPii } from './tombstone.ts'
@@ -58,9 +61,15 @@ describe('Public compliance routes', () => {
       assert.match(html, /data-legal-page="/)
       assert.equal(html.includes('Know where every peso of your padala goes.'), false)
       assert.equal(html.includes('Track your padala. Keep your family on the same page.'), false)
-      assert.ok(html.includes(OPERATOR_LEGAL_NAME), 'operator legal name placeholder must be visible')
-      assert.ok(html.includes(OPERATOR_ADDRESS), 'operator address placeholder must be visible')
-      assert.ok(html.includes(DPO_EMAIL), 'DPO email placeholder must be visible')
+      assert.ok(html.includes(OPERATOR_LEGAL_NAME), 'operator legal name must be visible')
+      assert.ok(html.includes(OPERATOR_ADDRESS), 'operator address must be visible')
+      assert.ok(html.includes(DPO_EMAIL), 'privacy contact email must be visible')
+      assert.ok(html.includes(DATA_PRIVACY_CONTACT_LINE), 'founder / data privacy contact must be visible')
+      assert.ok(html.includes(NPC_DPO_REGISTRATION_NOTE), 'NPC DPO registration review note must be visible')
+      assert.ok(html.includes(SUPPORT_EMAIL), 'support email must be visible')
+      for (const placeholder of OPERATOR_PLACEHOLDERS) {
+        assert.equal(html.includes(placeholder), false, `${path} must not contain ${placeholder}`)
+      }
       assert.ok(html.includes(NO_FINANCIAL_FEATURES_STATEMENT) || html.includes('does not move money'))
       if (path === '/privacy') {
         assert.ok(html.includes('Privacy Policy'))

@@ -1,12 +1,18 @@
 /**
- * Central operator placeholders for public compliance pages.
- * Ardon can replace these four constants before publishing to real users.
- * Keep the bracketed tokens until the licensed-operator details are confirmed.
+ * Central public operator details for compliance pages.
+ * Address is barangay/city level only — do not add a building name.
+ * Formal NPC DPO registration remains flagged for licensed PH attorney review
+ * prior to real-user launch.
  */
-export const OPERATOR_LEGAL_NAME = '[OPERATOR_LEGAL_NAME]'
-export const OPERATOR_ADDRESS = '[OPERATOR_ADDRESS]'
-export const SUPPORT_EMAIL = '[SUPPORT_EMAIL]'
-export const DPO_EMAIL = '[DPO_EMAIL]'
+export const OPERATOR_LEGAL_NAME = 'Ardon Garcia'
+export const OPERATOR_ADDRESS = 'Barangay 175, Caloocan City, Metro Manila, Philippines'
+export const SUPPORT_EMAIL = 'privacy@padalaplan.asia'
+export const DPO_EMAIL = 'privacy@padalaplan.asia'
+export const DATA_PRIVACY_CONTACT_NAME = 'Ardon Garcia'
+export const DATA_PRIVACY_CONTACT_ROLE = 'Founder / Data Privacy Contact'
+export const DATA_PRIVACY_CONTACT_LINE = `${DATA_PRIVACY_CONTACT_NAME} (${DATA_PRIVACY_CONTACT_ROLE}), ${DPO_EMAIL}`
+export const NPC_DPO_REGISTRATION_NOTE =
+  'Formal NPC DPO registration check stays flagged for licensed PH attorney review prior to real-user launch.'
 
 export const APP_NAME = 'PadalaPlan'
 export const APP_PACKAGE = 'com.zenyx.padalaplan'
@@ -22,3 +28,10 @@ export const NO_FINANCIAL_FEATURES_STATEMENT =
 
 export const LEGAL_PATHS = ['/privacy', '/terms', '/account-deletion'] as const
 export type LegalPath = (typeof LEGAL_PATHS)[number]
+
+export const OPERATOR_PLACEHOLDERS = [
+  '[OPERATOR_LEGAL_NAME]',
+  '[OPERATOR_ADDRESS]',
+  '[SUPPORT_EMAIL]',
+  '[DPO_EMAIL]',
+] as const
