@@ -28,7 +28,7 @@ dist-ssr
 .env.*
 !.env.example
 dist-server
-data
+/data/
 
 *.keystore
 *.jks
