@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { TOMBSTONE_RETENTION_DAYS } from './legalConfig.ts'
 
-export type TombstoneKind = 'user' | 'household'
+export type TombstoneKind = 'account' | 'household'
 
 export interface TombstoneRow {
   id: string
@@ -12,9 +12,13 @@ export interface TombstoneRow {
   expires_at: string
 }
 
-/** Salted/keyed non-PII hash. Input is an opaque internal id, never email, name, phone, or amounts. */
+/**
+ * Salted/keyed non-PII hash aligned with scripts/ops/lib/tombstones.mjs.
+ * Input is an opaque internal id, never email, name, phone, or amounts.
+ * HMAC-SHA256(pepper, `${kind}:${id}`) so restore-drill can replay these rows.
+ */
 export function hashTombstoneSubject(secret: string, kind: TombstoneKind, opaqueId: string): string {
-  return crypto.createHmac('sha256', secret).update(`padalaplan.tombstone.v1:${kind}:${opaqueId}`).digest('hex')
+  return crypto.createHmac('sha256', secret).update(`${kind}:${opaqueId}`).digest('hex')
 }
 
 export function tombstoneExpiryIso(from = new Date()): string {

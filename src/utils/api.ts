@@ -42,7 +42,8 @@ export interface HouseholdMember {
 }
 
 export interface ActiveInvite {
-  code: string
+  id?: string
+  code?: string
   expiresAt: string
 }
 
@@ -138,10 +139,15 @@ export async function registerSender(input: {
   displayName: string
   familyName: string
   currency: Currency
+  admissionInviteCode?: string
   /** Local/demo entries to carry into the new household instead of sample bills. */
   initialState?: RegisterInitialState
 }): Promise<{ user: AuthUser; state: ServerHouseholdState }> {
   return apiFetch('/api/auth/register', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export async function fetchAdmissionStatus(): Promise<{ open: boolean; inviteRequired: boolean }> {
+  return apiFetch('/api/admission')
 }
 
 export async function loginUser(input: {
@@ -172,7 +178,7 @@ export async function joinFamily(input: {
   return apiFetch('/api/auth/join-family', { method: 'POST', body: JSON.stringify(input) })
 }
 
-export async function createInvite(): Promise<{ code: string; expiresAt: string }> {
+export async function createInvite(): Promise<{ id?: string; code: string; expiresAt: string }> {
   return apiFetch('/api/household/invite', { method: 'POST' })
 }
 

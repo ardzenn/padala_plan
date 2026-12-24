@@ -2,7 +2,9 @@ import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
+import type { DatabaseSync } from 'node:sqlite'
 import { createApp } from './app.ts'
+import { createAdmissionInvite } from './admission.ts'
 import {
   DATA_PRIVACY_CONTACT_LINE,
   DPO_EMAIL,
@@ -14,6 +16,20 @@ import {
 } from './legalConfig.ts'
 import { hashTombstoneSubject, tombstoneContainsPii } from './tombstone.ts'
 import type { TombstoneRow } from './tombstone.ts'
+
+async function postRegister(
+  baseUrl: string,
+  db: DatabaseSync,
+  pepper: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const invite = createAdmissionInvite(db, pepper)
+  return fetch(baseUrl + '/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, admissionInviteCode: invite.code }),
+  })
+}
 
 function extractCookie(res: Response): string {
   const raw = res.headers.get('set-cookie')
@@ -34,6 +50,7 @@ describe('Public compliance routes', () => {
       nodeEnv: 'test',
       authRateLimitMax: 50,
       authRateLimitWindowMs: 60_000,
+      admissionOpen: true,
     })
     dbClose = () => db.close()
     await new Promise<void>((resolve) => {
@@ -100,6 +117,7 @@ describe('Option A deletion, 3A household cascade, and non-PII tombstones', () =
   let server: Server
   let baseUrl: string
   let db: ReturnType<typeof createApp>['db']
+  let pepper: string
   const tombstoneSecret = 'test-tombstone-secret-0123456789abcdef'
 
   before(async () => {
@@ -110,7 +128,9 @@ describe('Option A deletion, 3A household cascade, and non-PII tombstones', () =
       nodeEnv: 'test',
       authRateLimitMax: 80,
       authRateLimitWindowMs: 60_000,
+      admissionOpen: true,
     })
+    pepper = created.config.inviteCodePepper
     db = created.db
     await new Promise<void>((resolve) => {
       server = created.app.listen(0, '127.0.0.1', () => {
@@ -127,13 +147,13 @@ describe('Option A deletion, 3A household cascade, and non-PII tombstones', () =
   })
 
   it('hashes tombstone subjects without embedding PII', () => {
-    const hash = hashTombstoneSubject(tombstoneSecret, 'user', 'u-opaque-id')
+    const hash = hashTombstoneSubject(tombstoneSecret, 'account', 'u-opaque-id')
     assert.equal(hash.length, 64)
     assert.equal(hash.includes('u-opaque-id'), false)
     assert.equal(hash.includes('@'), false)
     const row: TombstoneRow = {
       id: 'tmb-1',
-      subject_kind: 'user',
+      subject_kind: 'account',
       subject_hash: hash,
       deleted_at: '2026-12-24T00:00:00.000Z',
       expires_at: '2027-01-23T00:00:00.000Z',
@@ -145,16 +165,12 @@ describe('Option A deletion, 3A household cascade, and non-PII tombstones', () =
     const email = 'delete.owner@example.com'
     const displayName = 'Delete Owner'
     const password = 'StrongPassword123!'
-    const reg = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email,
-        password,
-        displayName,
-        familyName: 'Delete Family',
-        currency: 'USD',
-      }),
+    const reg = await postRegister(baseUrl, db, pepper, {
+      email,
+      password,
+      displayName,
+      familyName: 'Delete Family',
+      currency: 'USD',
     })
     assert.equal(reg.status, 201)
     const cookie = extractCookie(reg)
@@ -234,9 +250,9 @@ describe('Option A deletion, 3A household cascade, and non-PII tombstones', () =
 
     const tombstones = db.prepare('SELECT * FROM deletion_tombstones').all() as TombstoneRow[]
     assert.ok(tombstones.length >= 2)
-    const userHash = hashTombstoneSubject(tombstoneSecret, 'user', userId)
+    const userHash = hashTombstoneSubject(tombstoneSecret, 'account', userId)
     const householdHash = hashTombstoneSubject(tombstoneSecret, 'household', householdId)
-    assert.ok(tombstones.some((row) => row.subject_kind === 'user' && row.subject_hash === userHash))
+    assert.ok(tombstones.some((row) => row.subject_kind === 'account' && row.subject_hash === userHash))
     assert.ok(tombstones.some((row) => row.subject_kind === 'household' && row.subject_hash === householdHash))
 
     const dump = JSON.stringify(tombstones)
@@ -257,16 +273,12 @@ describe('Option A deletion, 3A household cascade, and non-PII tombstones', () =
     const memberName = 'Cascade Member'
     const password = 'StrongPassword123!'
 
-    const ownerReg = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: ownerEmail,
-        password,
-        displayName: ownerName,
-        familyName: 'Cascade Family',
-        currency: 'USD',
-      }),
+    const ownerReg = await postRegister(baseUrl, db, pepper, {
+      email: ownerEmail,
+      password,
+      displayName: ownerName,
+      familyName: 'Cascade Family',
+      currency: 'USD',
     })
     assert.equal(ownerReg.status, 201)
     const ownerCookie = extractCookie(ownerReg)

@@ -53,6 +53,7 @@ export function AccountModal({
   const [familyName, setFamilyName] = useState(householdName || 'My Family')
   const [regCurrency, setRegCurrency] = useState<Currency>(currency)
   const [inviteCode, setInviteCode] = useState('')
+  const [admissionInviteCode, setAdmissionInviteCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
@@ -79,6 +80,7 @@ export function AccountModal({
           displayName: displayName || 'OFW Sender',
           familyName: familyName || 'My Family',
           currency: regCurrency,
+          admissionInviteCode: admissionInviteCode.trim().toUpperCase(),
           ...(carryOver && getLocalInitialState ? { initialState: getLocalInitialState() } : {}),
         })
         onAuthed(res.user, res.state)
@@ -228,6 +230,19 @@ export function AccountModal({
                 </label>
               )}
 
+              {tab === 'register' && (
+                <label className="field">
+                  <span>Admission invite code</span>
+                  <input
+                    required
+                    placeholder="ADMIT-XXXXXXXXXX"
+                    value={admissionInviteCode}
+                    onChange={(e) => setAdmissionInviteCode(e.target.value.toUpperCase())}
+                    data-testid="input-admission-invite-code"
+                  />
+                </label>
+              )}
+
               {tab !== 'login' && (
                 <label className="field">
                   <span>Your name</span>
@@ -372,11 +387,17 @@ export function AccountModal({
                 {activeInvites.length > 0 && (
                   <ul className="invite-list" data-testid="invite-list">
                     {activeInvites.map((inv) => (
-                      <li key={inv.code} className="invite-row">
-                        <code className="invite-code" data-testid="invite-code-value">{inv.code}</code>
-                        <button type="button" className="btn btn-ghost btn-small" onClick={() => copyCode(inv.code)}>
-                          {copiedCode === inv.code ? 'Copied' : 'Copy'}
-                        </button>
+                      <li key={inv.id ?? inv.code ?? inv.expiresAt} className="invite-row">
+                        {inv.code ? (
+                          <>
+                            <code className="invite-code" data-testid="invite-code-value">{inv.code}</code>
+                            <button type="button" className="btn btn-ghost btn-small" onClick={() => copyCode(inv.code!)}>
+                              {copiedCode === inv.code ? 'Copied' : 'Copy'}
+                            </button>
+                          </>
+                        ) : (
+                          <span className="muted-line">Active invite until {new Date(inv.expiresAt).toLocaleString()}</span>
+                        )}
                       </li>
                     ))}
                   </ul>

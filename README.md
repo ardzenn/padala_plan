@@ -53,10 +53,17 @@ npm run start:server
 ```
 Open `http://127.0.0.1:4331` — Express serves both the built PWA (`dist/`) and the `/api/*` endpoints from one local origin.
 
-### 5. Run automated backend security & API tests
+### 5. Run automated backend security, API, and backup tests
 ```bash
-npm run test:api
+npm test
 ```
+This runs `npm run test:api` (including the admission fence) and `npm run test:backup`.
+
+### 6. Issue a closed-beta admission invite (local CLI only)
+```bash
+ADMISSION_OPEN=true npm run admission -- generate --note "pair-1"
+```
+Plaintext invite codes are printed once. SQLite stores only HMAC hashes. Revoke with `npm run admission -- revoke --id <id>`.
 
 ---
 
@@ -67,6 +74,11 @@ npm run test:api
 | `PORT` / `HOST` | No | Server bind address (defaults to `127.0.0.1:4331`) |
 | `PADALA_DB_PATH` / `DB_PATH` | No | SQLite database file path (defaults to `./data/padalaplan.db`, or `/data/padalaplan.db` in Docker) |
 | `SESSION_SECRET` | Prod | 64-char hex secret for HMAC-signed HTTP-only session cookies |
+| `ADMISSION_OPEN` | No | Fail-closed master switch. Registration and invite redemption stay closed unless this is exactly `true` |
+| `ADMISSION_MAX_PAIRS` / `ADMISSION_MAX_ACCOUNTS` | No | Hard caps (defaults `30` / `60`) enforced atomically in SQLite |
+| `INVITE_CODE_PEPPER` | No | Optional HMAC pepper for invite hashes (defaults to `SESSION_SECRET`) |
+| `BACKUPS_ENABLED` | No | Gate 1 A3 encrypted backups. Production stays OFF unless this is exactly `true` **and** a valid owner public key is set |
+| `BACKUP_OWNER_PUBLIC_KEY` / `BACKUP_DIR` / `BACKUP_RETENTION_DAYS` | No | A3 backup public key, output directory, and retention. Never put a private recovery key in env vars |
 | `CORS_ORIGINS` | No | Extra allowed origins (localhost & Capacitor origins allowed by default) |
 | `OPENAI_API_KEY` | No | Optional server-side key for `gpt-6.3-astra` on `POST /api/ai/analyze` (falls back to local smart engine if unset) |
 | `PAYMONGO_SECRET_KEY` / `PAYMONGO_WEBHOOK_SECRET` | No | Optional PayMongo billing integration (GCash, Maya, PH cards) |
@@ -83,3 +95,4 @@ npm run test:api
   ```
 - See **[docs/MOBILE-RELEASE.md](./docs/MOBILE-RELEASE.md)** for step-by-step Android Studio (signed AAB/APK) and Xcode (App Store / TestFlight) release instructions.
 - See **[docs/SECURITY.md](./docs/SECURITY.md)** for the full security architecture and production deployment checklist.
+- See **[docs/ops/gate1-a3-recovery-custody-runbook.md](./docs/ops/gate1-a3-recovery-custody-runbook.md)** for Gate 1 A3 offline recovery-key custody and the encrypted backup/restore drill. **Production backups remain OFF by default.**

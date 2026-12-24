@@ -121,7 +121,12 @@ export default function App() {
   const applyServerState = useCallback(
     (s: ServerHouseholdState, role?: 'sender' | 'family') => {
       setMembers(s.members)
-      setActiveInvites(s.activeInvites)
+      setActiveInvites((prev) =>
+        s.activeInvites.map((inv) => {
+          const known = prev.find((p) => (inv.id && p.id === inv.id) || (p.expiresAt === inv.expiresAt && p.code))
+          return { ...inv, code: known?.code ?? inv.code }
+        }),
+      )
       setServerActivity(s.activity ?? [])
       setState((prev) => ({
         ...prev,

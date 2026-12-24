@@ -56,7 +56,7 @@ export function deleteAccountNow(
 
       insertTombstone(db, tombstoneSecret, 'household', user.household_id, now)
       for (const member of members) {
-        insertTombstone(db, tombstoneSecret, 'user', member.id, now)
+        insertTombstone(db, tombstoneSecret, 'account', member.id, now)
       }
 
       db.prepare('DELETE FROM digest_snapshots WHERE household_id = ?').run(user.household_id)
@@ -65,7 +65,7 @@ export function deleteAccountNow(
       return { mode: 'owner-cascade', householdDeleted: true, revokedProofLinks: proofCount }
     }
 
-    insertTombstone(db, tombstoneSecret, 'user', user.id, now)
+    insertTombstone(db, tombstoneSecret, 'account', user.id, now)
     scrubMemberIdentifiers(db, user.household_id, user.display_name)
     db.prepare('DELETE FROM users WHERE id = ? AND household_id = ?').run(user.id, user.household_id)
     db.exec('COMMIT')

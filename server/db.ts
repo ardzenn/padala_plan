@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { hashInviteCode } from './admission.ts'
 
 export interface HouseholdRow {
   id: string
@@ -82,12 +83,14 @@ export interface DigestSnapshotRow {
 }
 
 export interface InviteCodeRow {
-  code: string
+  id: string
+  code_hash: string
   household_id: string
   created_by: string
   expires_at: string
   used_at: string | null
   used_by: string | null
+  revoked_at: string | null
 }
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
@@ -97,7 +100,103 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, definitio
   }
 }
 
-export function initDatabase(dbPath: string): DatabaseSync {
+function tableColumns(db: DatabaseSync, table: string): string[] {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name)
+}
+
+function migrateDeletionTombstoneKinds(db: DatabaseSync): void {
+  const cols = tableColumns(db, 'deletion_tombstones')
+  if (cols.length === 0) return
+  const tableSql = (
+    db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'deletion_tombstones'`).get() as
+      | { sql: string }
+      | undefined
+  )?.sql
+  if (tableSql?.includes("'account'")) {
+    db.prepare(`UPDATE deletion_tombstones SET subject_kind = 'account' WHERE subject_kind = 'user'`).run()
+    return
+  }
+
+  db.exec('PRAGMA foreign_keys = OFF;')
+  db.exec(`
+    CREATE TABLE deletion_tombstones_aligned (
+      id TEXT PRIMARY KEY,
+      subject_kind TEXT NOT NULL CHECK(subject_kind IN ('account', 'household')),
+      subject_hash TEXT NOT NULL,
+      deleted_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      UNIQUE(subject_kind, subject_hash)
+    );
+  `)
+  db.exec(`
+    INSERT INTO deletion_tombstones_aligned (id, subject_kind, subject_hash, deleted_at, expires_at)
+    SELECT id,
+           CASE WHEN subject_kind = 'user' THEN 'account' ELSE subject_kind END,
+           subject_hash,
+           deleted_at,
+           expires_at
+    FROM deletion_tombstones;
+  `)
+  db.exec('DROP TABLE deletion_tombstones;')
+  db.exec('ALTER TABLE deletion_tombstones_aligned RENAME TO deletion_tombstones;')
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tombstones_expiry ON deletion_tombstones(expires_at);')
+  db.exec('PRAGMA foreign_keys = ON;')
+}
+
+function migrateFamilyInviteHashes(db: DatabaseSync, pepper: string): void {
+  const cols = tableColumns(db, 'invite_codes')
+  if (cols.length === 0) return
+  if (cols.includes('code_hash') && !cols.includes('code')) {
+    ensureColumn(db, 'invite_codes', 'revoked_at', 'TEXT')
+    return
+  }
+  if (!cols.includes('code')) return
+
+  db.exec('PRAGMA foreign_keys = OFF;')
+  db.exec(`
+    CREATE TABLE invite_codes_hashed (
+      id TEXT PRIMARY KEY,
+      code_hash TEXT NOT NULL UNIQUE,
+      household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+      created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      used_by TEXT,
+      revoked_at TEXT
+    );
+  `)
+
+  const legacy = db.prepare('SELECT code, household_id, created_by, expires_at, used_at, used_by FROM invite_codes').all() as Array<{
+    code: string
+    household_id: string
+    created_by: string
+    expires_at: string
+    used_at: string | null
+    used_by: string | null
+  }>
+  const insert = db.prepare(
+    `INSERT INTO invite_codes_hashed (id, code_hash, household_id, created_by, expires_at, used_at, used_by, revoked_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+  )
+  for (const row of legacy) {
+    insert.run(
+      'inv-' + crypto.randomUUID(),
+      hashInviteCode(row.code, pepper),
+      row.household_id,
+      row.created_by,
+      row.expires_at,
+      row.used_at,
+      row.used_by,
+    )
+  }
+
+  db.exec('DROP TABLE invite_codes;')
+  db.exec('ALTER TABLE invite_codes_hashed RENAME TO invite_codes;')
+  db.exec('CREATE INDEX IF NOT EXISTS idx_invites_household ON invite_codes(household_id);')
+  db.exec('PRAGMA foreign_keys = ON;')
+}
+
+export function initDatabase(dbPath: string, inviteCodePepper = 'padalaplan-invite-pepper'): DatabaseSync {
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true })
   }
@@ -105,6 +204,7 @@ export function initDatabase(dbPath: string): DatabaseSync {
   const db = new DatabaseSync(dbPath)
   db.exec('PRAGMA journal_mode = WAL;')
   db.exec('PRAGMA foreign_keys = ON;')
+  db.exec('PRAGMA busy_timeout = 5000;')
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS households (
@@ -166,12 +266,25 @@ export function initDatabase(dbPath: string): DatabaseSync {
     );
 
     CREATE TABLE IF NOT EXISTS invite_codes (
-      code TEXT PRIMARY KEY,
+      id TEXT PRIMARY KEY,
+      code_hash TEXT NOT NULL UNIQUE,
       household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
       created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at TEXT NOT NULL,
       used_at TEXT,
-      used_by TEXT
+      used_by TEXT,
+      revoked_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS admission_invites (
+      id TEXT PRIMARY KEY,
+      code_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      used_at TEXT,
+      used_by_household_id TEXT,
+      note TEXT
     );
 
     CREATE TABLE IF NOT EXISTS activity_log (
@@ -196,7 +309,7 @@ export function initDatabase(dbPath: string): DatabaseSync {
 
     CREATE TABLE IF NOT EXISTS deletion_tombstones (
       id TEXT PRIMARY KEY,
-      subject_kind TEXT NOT NULL CHECK(subject_kind IN ('user', 'household')),
+      subject_kind TEXT NOT NULL CHECK(subject_kind IN ('account', 'household')),
       subject_hash TEXT NOT NULL,
       deleted_at TEXT NOT NULL,
       expires_at TEXT NOT NULL,
@@ -207,6 +320,7 @@ export function initDatabase(dbPath: string): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_remittances_household ON remittances(household_id);
     CREATE INDEX IF NOT EXISTS idx_bills_household ON bills(household_id);
     CREATE INDEX IF NOT EXISTS idx_invites_household ON invite_codes(household_id);
+    CREATE INDEX IF NOT EXISTS idx_admission_invites_hash ON admission_invites(code_hash);
     CREATE INDEX IF NOT EXISTS idx_activity_household ON activity_log(household_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_snapshots_household ON digest_snapshots(household_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_tombstones_expiry ON deletion_tombstones(expires_at);
@@ -218,6 +332,8 @@ export function initDatabase(dbPath: string): DatabaseSync {
   ensureColumn(db, 'bills', 'paid_by', 'TEXT')
   ensureColumn(db, 'bills', 'paid_at', 'TEXT')
   ensureColumn(db, 'digest_snapshots', 'expires_at', 'TEXT')
+  migrateFamilyInviteHashes(db, inviteCodePepper)
+  migrateDeletionTombstoneKinds(db)
 
   return db
 }
