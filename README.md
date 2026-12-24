@@ -83,3 +83,4 @@ npm run test:api
   ```
 - See **[docs/MOBILE-RELEASE.md](./docs/MOBILE-RELEASE.md)** for step-by-step Android Studio (signed AAB/APK) and Xcode (App Store / TestFlight) release instructions.
 - See **[docs/SECURITY.md](./docs/SECURITY.md)** for the full security architecture and production deployment checklist.
+- See **[docs/ops/gate1-a3-recovery-custody-runbook.md](./docs/ops/gate1-a3-recovery-custody-runbook.md)** for Gate 1 A3 offline recovery-key custody and the encrypted backup/restore drill. **Production backups remain OFF by default.**

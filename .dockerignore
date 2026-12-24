@@ -9,3 +9,10 @@ ios
 !.env.example
 .git
 *.log
+backups
+*.padala-backup
+*.key
+*.pem
+recovery-private*
+offline-recovery
+tombstone-pepper*
