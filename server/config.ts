@@ -1,5 +1,14 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
+import {
+  ADMISSION_MAX_ACCOUNTS_CEILING,
+  ADMISSION_MAX_PAIRS_CEILING,
+  DEFAULT_ADMISSION_INVITE_TTL_MS,
+  DEFAULT_ADMISSION_MAX_ACCOUNTS,
+  DEFAULT_ADMISSION_MAX_PAIRS,
+  clampPositiveInt,
+  parseAdmissionOpen,
+} from './admission.ts'
 
 export interface ServerConfig {
   port: number
@@ -16,6 +25,11 @@ export interface ServerConfig {
   stripeWebhookSecret: string | null
   authRateLimitMax: number
   authRateLimitWindowMs: number
+  admissionOpen: boolean
+  admissionMaxPairs: number
+  admissionMaxAccounts: number
+  admissionInviteTtlMs: number
+  inviteCodePepper: string
 }
 
 const DEFAULT_CORS_ORIGINS = [
@@ -47,7 +61,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     .map((s) => s.trim())
     .filter(Boolean)
 
-  return {
+  const config: ServerConfig = {
     port: Number(process.env.PORT ?? 4331),
     host: process.env.HOST ?? (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
     dbPath: process.env.PADALA_DB_PATH ?? process.env.DB_PATH ?? path.resolve(process.cwd(), 'data', 'padalaplan.db'),
@@ -62,6 +76,51 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET?.trim() || null,
     authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 20),
     authRateLimitWindowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS ?? 60_000),
+    admissionOpen: parseAdmissionOpen(process.env.ADMISSION_OPEN),
+    admissionMaxPairs: clampPositiveInt(
+      process.env.ADMISSION_MAX_PAIRS,
+      DEFAULT_ADMISSION_MAX_PAIRS,
+      1,
+      ADMISSION_MAX_PAIRS_CEILING,
+    ),
+    admissionMaxAccounts: clampPositiveInt(
+      process.env.ADMISSION_MAX_ACCOUNTS,
+      DEFAULT_ADMISSION_MAX_ACCOUNTS,
+      1,
+      ADMISSION_MAX_ACCOUNTS_CEILING,
+    ),
+    admissionInviteTtlMs: clampPositiveInt(
+      process.env.ADMISSION_INVITE_TTL_MS,
+      DEFAULT_ADMISSION_INVITE_TTL_MS,
+      60_000,
+      90 * 24 * 60 * 60 * 1000,
+    ),
+    inviteCodePepper: process.env.INVITE_CODE_PEPPER?.trim() || sessionSecret,
     ...overrides,
   }
+
+  if (overrides.admissionMaxPairs !== undefined) {
+    config.admissionMaxPairs = clampPositiveInt(
+      overrides.admissionMaxPairs,
+      DEFAULT_ADMISSION_MAX_PAIRS,
+      1,
+      ADMISSION_MAX_PAIRS_CEILING,
+    )
+  }
+  if (overrides.admissionMaxAccounts !== undefined) {
+    config.admissionMaxAccounts = clampPositiveInt(
+      overrides.admissionMaxAccounts,
+      DEFAULT_ADMISSION_MAX_ACCOUNTS,
+      1,
+      ADMISSION_MAX_ACCOUNTS_CEILING,
+    )
+  }
+  if (overrides.admissionOpen !== undefined) {
+    config.admissionOpen = overrides.admissionOpen === true
+  }
+  if (!overrides.inviteCodePepper) {
+    config.inviteCodePepper = process.env.INVITE_CODE_PEPPER?.trim() || config.sessionSecret
+  }
+
+  return config
 }

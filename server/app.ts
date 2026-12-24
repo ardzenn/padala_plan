@@ -12,10 +12,23 @@ import type {
   BillRow,
   DigestSnapshotRow,
   HouseholdRow,
-  InviteCodeRow,
   RemittanceRow,
   UserRow,
 } from './db.ts'
+import {
+  AdmissionError,
+  assertAccountCapacity,
+  assertAdmissionOpen,
+  assertPairCapacity,
+  consumeAdmissionInvite,
+  consumeFamilyInvite,
+  familyInviteHashExists,
+  insertFamilyInvite,
+  listActiveFamilyInvites,
+  requireRedeemableAdmissionInvite,
+  requireRedeemableFamilyInvite,
+  withImmediateTransaction,
+} from './admission.ts'
 import {
   SESSION_COOKIE_NAME,
   clearSessionCookie,
@@ -154,6 +167,7 @@ const registerSchema = z.object({
   displayName: z.string().trim().min(1).max(80),
   familyName: z.string().trim().min(1).max(80).default('My Family'),
   currency: z.enum(['USD', 'AED', 'SAR', 'SGD', 'GBP', 'EUR', 'CAD', 'AUD', 'JPY', 'HKD', 'QAR', 'KWD', 'BHD', 'OMR', 'KRW', 'TWD', 'NZD', 'CHF']).default('USD'),
+  admissionInviteCode: z.string().trim().min(6).max(64).optional(),
   initialState: initialStateSchema.optional(),
 })
 
@@ -222,7 +236,7 @@ function formatPhpSimple(n: number): string {
 
 export function createApp(overrides: Partial<ServerConfig> = {}) {
   const config = loadConfig(overrides)
-  const db = initDatabase(config.dbPath)
+  const db = initDatabase(config.dbPath, config.inviteCodePepper)
   const app = express()
   const isProd = config.nodeEnv === 'production'
 
@@ -337,16 +351,7 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
       .prepare('SELECT id, display_name, role, created_at FROM users WHERE household_id = ? ORDER BY created_at ASC')
       .all(householdId) as Array<{ id: string; display_name: string; role: string; created_at: string }>
 
-    const activeInvites =
-      role === 'sender'
-        ? (
-            db
-              .prepare(
-                'SELECT code, expires_at FROM invite_codes WHERE household_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC LIMIT 5',
-              )
-              .all(householdId, new Date().toISOString()) as Array<{ code: string; expires_at: string }>
-          ).map((i) => ({ code: i.code, expiresAt: i.expires_at }))
-        : []
+    const activeInvites = role === 'sender' ? listActiveFamilyInvites(db, householdId, new Date().toISOString()) : []
 
     const activity = (
       db
@@ -396,6 +401,13 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
     res.json({ ok: true, service: 'padalaplan-server', aiMode: config.openaiApiKey ? 'gpt-6.3-astra' : 'local' })
   })
 
+  app.get('/api/admission', (_req, res) => {
+    res.json({
+      open: config.admissionOpen,
+      inviteRequired: true,
+    })
+  })
+
   /* ---------------- Auth ---------------- */
   app.post('/api/auth/register', authRateLimit, (req, res) => {
     const parsed = registerSchema.safeParse(req.body)
@@ -403,13 +415,17 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
       res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' })
       return
     }
-    const { email, password, displayName, familyName, currency, initialState } = parsed.data
+    const { email, password, displayName, familyName, currency, initialState, admissionInviteCode } = parsed.data
     const normalizedEmail = email.toLowerCase()
 
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail)
-    if (existing) {
-      res.status(409).json({ error: 'An account with that email already exists' })
-      return
+    try {
+      assertAdmissionOpen(config.admissionOpen)
+    } catch (err) {
+      if (err instanceof AdmissionError) {
+        res.status(err.status).json({ error: err.message })
+        return
+      }
+      throw err
     }
 
     const householdId = 'hh-' + crypto.randomUUID()
@@ -417,95 +433,109 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
     const now = new Date().toISOString()
     const { hash, salt } = hashPassword(password)
 
-    db.exec('BEGIN')
     try {
-      const split = initialState?.split ?? { bills: 50, savings: 20, allowance: 30 }
-      const alert = initialState?.alerts
-      db.prepare(
-        `INSERT INTO households (id, name, currency, split_bills, split_savings, split_allowance, alert_enabled, alert_currency, alert_threshold, digest_lang, plan, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'free', ?)`,
-      ).run(
-        householdId,
-        familyName,
-        currency,
-        split.bills,
-        split.savings,
-        split.allowance,
-        alert?.enabled === undefined ? 1 : alert.enabled ? 1 : 0,
-        alert?.currency ?? currency,
-        alert?.threshold ?? 59.5,
-        initialState?.digestLang ?? 'en',
-        now,
-      )
+      withImmediateTransaction(db, () => {
+        assertAdmissionOpen(config.admissionOpen)
+        const invite = requireRedeemableAdmissionInvite(db, admissionInviteCode, config.inviteCodePepper, now)
+        const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail)
+        if (existing) {
+          throw new AdmissionError(409, 'An account with that email already exists')
+        }
+        assertPairCapacity(db, config.admissionMaxPairs)
+        assertAccountCapacity(db, config.admissionMaxAccounts)
 
-      db.prepare(
-        `INSERT INTO users (id, household_id, email, display_name, role, password_hash, password_salt, created_at)
-         VALUES (?, ?, ?, ?, 'sender', ?, ?, ?)`,
-      ).run(userId, householdId, normalizedEmail, displayName, hash, salt, now)
-
-      if (initialState) {
-        // Carry over the exact entries the user made locally instead of seeding sample bills.
-        const insertRem = db.prepare(
-          `INSERT INTO remittances (id, household_id, date, provider, source_amount, source_currency, fx_rate, fee, php_received, reference, note, via, category, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        initialState.remittances.forEach((rm, idx) => {
-          // Fresh server ids: client ids (e.g. demo seeds) could collide across households.
-          const createdAt = new Date(Date.parse(now) + idx).toISOString()
-          insertRem.run(
-            'p-' + crypto.randomUUID().slice(0, 12),
-            householdId,
-            rm.date,
-            rm.provider,
-            rm.sourceAmount,
-            rm.sourceCurrency,
-            rm.fxRate,
-            rm.fee,
-            rm.phpReceived,
-            rm.reference ?? null,
-            rm.note ?? null,
-            rm.via,
-            rm.category ?? null,
-            createdAt,
-          )
-        })
-        const insertBill = db.prepare(
-          `INSERT INTO bills (id, household_id, bucket, name, amount, paid, due_day, sort_order, payment_ref, receipt_image, paid_by, paid_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        initialState.bills.forEach((b, idx) => {
-          insertBill.run(
-            'b-' + crypto.randomUUID().slice(0, 12),
-            householdId,
-            b.bucket,
-            b.name,
-            b.amount,
-            b.paid ? 1 : 0,
-            b.dueDay ?? null,
-            idx,
-            b.paymentRef || null,
-            b.receiptImage || null,
-            b.paid ? (b.paidBy ?? null) : null,
-            b.paid ? (b.paidAt ?? null) : null,
-          )
-        })
-      } else {
-        seedDefaultBills(db, householdId)
-      }
-      logActivity(db, householdId, displayName, 'sender', 'household_created', `Created household "${familyName}"`)
-      if (initialState) {
-        logActivity(
-          db,
+        const split = initialState?.split ?? { bills: 50, savings: 20, allowance: 30 }
+        const alert = initialState?.alerts
+        db.prepare(
+          `INSERT INTO households (id, name, currency, split_bills, split_savings, split_allowance, alert_enabled, alert_currency, alert_threshold, digest_lang, plan, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'free', ?)`,
+        ).run(
           householdId,
-          displayName,
-          'sender',
-          'local_data_carried_over',
-          `Carried over ${initialState.remittances.length} padala and ${initialState.bills.length} budget entries from this device`,
+          familyName,
+          currency,
+          split.bills,
+          split.savings,
+          split.allowance,
+          alert?.enabled === undefined ? 1 : alert.enabled ? 1 : 0,
+          alert?.currency ?? currency,
+          alert?.threshold ?? 59.5,
+          initialState?.digestLang ?? 'en',
+          now,
         )
-      }
-      db.exec('COMMIT')
+
+        db.prepare(
+          `INSERT INTO users (id, household_id, email, display_name, role, password_hash, password_salt, created_at)
+           VALUES (?, ?, ?, ?, 'sender', ?, ?, ?)`,
+        ).run(userId, householdId, normalizedEmail, displayName, hash, salt, now)
+
+        consumeAdmissionInvite(db, invite.id, householdId, now)
+
+        if (initialState) {
+          // Carry over the exact entries the user made locally instead of seeding sample bills.
+          const insertRem = db.prepare(
+            `INSERT INTO remittances (id, household_id, date, provider, source_amount, source_currency, fx_rate, fee, php_received, reference, note, via, category, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          initialState.remittances.forEach((rm, idx) => {
+            // Fresh server ids: client ids (e.g. demo seeds) could collide across households.
+            const createdAt = new Date(Date.parse(now) + idx).toISOString()
+            insertRem.run(
+              'p-' + crypto.randomUUID().slice(0, 12),
+              householdId,
+              rm.date,
+              rm.provider,
+              rm.sourceAmount,
+              rm.sourceCurrency,
+              rm.fxRate,
+              rm.fee,
+              rm.phpReceived,
+              rm.reference ?? null,
+              rm.note ?? null,
+              rm.via,
+              rm.category ?? null,
+              createdAt,
+            )
+          })
+          const insertBill = db.prepare(
+            `INSERT INTO bills (id, household_id, bucket, name, amount, paid, due_day, sort_order, payment_ref, receipt_image, paid_by, paid_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          initialState.bills.forEach((b, idx) => {
+            insertBill.run(
+              'b-' + crypto.randomUUID().slice(0, 12),
+              householdId,
+              b.bucket,
+              b.name,
+              b.amount,
+              b.paid ? 1 : 0,
+              b.dueDay ?? null,
+              idx,
+              b.paymentRef || null,
+              b.receiptImage || null,
+              b.paid ? (b.paidBy ?? null) : null,
+              b.paid ? (b.paidAt ?? null) : null,
+            )
+          })
+        } else {
+          seedDefaultBills(db, householdId)
+        }
+        logActivity(db, householdId, displayName, 'sender', 'household_created', `Created household "${familyName}"`)
+        if (initialState) {
+          logActivity(
+            db,
+            householdId,
+            displayName,
+            'sender',
+            'local_data_carried_over',
+            `Carried over ${initialState.remittances.length} padala and ${initialState.bills.length} budget entries from this device`,
+          )
+        }
+      })
     } catch (err) {
-      db.exec('ROLLBACK')
+      if (err instanceof AdmissionError) {
+        res.status(err.status).json({ error: err.message })
+        return
+      }
       throw err
     }
 
@@ -571,74 +601,85 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
     const normalizedEmail = parsed.data.email.toLowerCase()
     const now = new Date().toISOString()
 
-    const invite = db.prepare('SELECT * FROM invite_codes WHERE code = ?').get(code) as InviteCodeRow | undefined
-    if (!invite || invite.used_at !== null || invite.expires_at <= now) {
-      res.status(400).json({ error: 'Invite code is invalid, expired, or already used' })
-      return
-    }
-
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail)
-    if (existing) {
-      res.status(409).json({ error: 'An account with that email already exists' })
-      return
+    try {
+      assertAdmissionOpen(config.admissionOpen)
+    } catch (err) {
+      if (err instanceof AdmissionError) {
+        res.status(err.status).json({ error: err.message })
+        return
+      }
+      throw err
     }
 
     const userId = 'u-' + crypto.randomUUID()
     const { hash, salt } = hashPassword(parsed.data.password)
+    let householdId = ''
 
-    db.exec('BEGIN')
     try {
-      db.prepare(
-        `INSERT INTO users (id, household_id, email, display_name, role, password_hash, password_salt, created_at)
-         VALUES (?, ?, ?, ?, 'family', ?, ?, ?)`,
-      ).run(userId, invite.household_id, normalizedEmail, parsed.data.displayName, hash, salt, now)
+      householdId = withImmediateTransaction(db, () => {
+        assertAdmissionOpen(config.admissionOpen)
+        const invite = requireRedeemableFamilyInvite(db, code, config.inviteCodePepper, now)
+        const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail)
+        if (existing) {
+          throw new AdmissionError(409, 'An account with that email already exists')
+        }
+        assertAccountCapacity(db, config.admissionMaxAccounts)
 
-      db.prepare('UPDATE invite_codes SET used_at = ?, used_by = ? WHERE code = ?').run(now, userId, code)
-      logActivity(
-        db,
-        invite.household_id,
-        parsed.data.displayName,
-        'family',
-        'member_joined',
-        `${parsed.data.displayName} joined the family household`,
-      )
-      db.exec('COMMIT')
+        db.prepare(
+          `INSERT INTO users (id, household_id, email, display_name, role, password_hash, password_salt, created_at)
+           VALUES (?, ?, ?, ?, 'family', ?, ?, ?)`,
+        ).run(userId, invite.household_id, normalizedEmail, parsed.data.displayName, hash, salt, now)
+
+        consumeFamilyInvite(db, invite.id, userId, now)
+        logActivity(
+          db,
+          invite.household_id,
+          parsed.data.displayName,
+          'family',
+          'member_joined',
+          `${parsed.data.displayName} joined the family household`,
+        )
+        return invite.household_id
+      })
     } catch (err) {
-      db.exec('ROLLBACK')
+      if (err instanceof AdmissionError) {
+        res.status(err.status).json({ error: err.message })
+        return
+      }
       throw err
     }
 
-    const token = signSessionToken({ uid: userId, hid: invite.household_id, role: 'family' }, config.sessionSecret)
+    const token = signSessionToken({ uid: userId, hid: householdId, role: 'family' }, config.sessionSecret)
     setSessionCookie(res, token, req, isProd)
 
     res.status(201).json({
       user: {
         id: userId,
-        householdId: invite.household_id,
+        householdId,
         email: normalizedEmail,
         displayName: parsed.data.displayName,
         role: 'family',
       },
-      state: formatHouseholdState(invite.household_id, 'family'),
+      state: formatHouseholdState(householdId, 'family'),
     })
   })
 
   /* ---------------- Household & Sync ---------------- */
-  app.post('/api/household/invite', requireAuth, requireSender, (req: AuthedRequest, res) => {
+  app.post('/api/household/invite', authRateLimit, requireAuth, requireSender, (req: AuthedRequest, res) => {
     const user = req.user!
     let code = generateInviteCode()
     for (let i = 0; i < 5; i++) {
-      if (!db.prepare('SELECT code FROM invite_codes WHERE code = ?').get(code)) break
+      if (!familyInviteHashExists(db, config.inviteCodePepper, code)) break
       code = generateInviteCode()
     }
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-    db.prepare('INSERT INTO invite_codes (code, household_id, created_by, expires_at) VALUES (?, ?, ?, ?)').run(
+    const inserted = insertFamilyInvite(db, config.inviteCodePepper, {
+      householdId: user.householdId,
+      createdBy: user.id,
       code,
-      user.householdId,
-      user.id,
       expiresAt,
-    )
-    res.status(201).json({ code, expiresAt })
+    })
+    res.status(201).json({ id: inserted.id, code, expiresAt })
   })
 
   app.get('/api/household/state', requireAuth, (req: AuthedRequest, res) => {
@@ -1230,6 +1271,10 @@ export function createApp(overrides: Partial<ServerConfig> = {}) {
   }
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof AdmissionError) {
+      res.status(err.status).json({ error: err.message })
+      return
+    }
     console.error('[PadalaPlan API error]', err)
     res.status(500).json({ error: 'Internal server error' })
   })

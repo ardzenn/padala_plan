@@ -2,7 +2,24 @@ import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
+import type { DatabaseSync } from 'node:sqlite'
 import { createApp } from './app.ts'
+import { createAdmissionInvite } from './admission.ts'
+
+async function postRegister(
+  baseUrl: string,
+  db: DatabaseSync,
+  pepper: string,
+  body: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
+  const invite = createAdmissionInvite(db, pepper)
+  return fetch(baseUrl + '/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
+    body: JSON.stringify({ ...body, admissionInviteCode: invite.code }),
+  })
+}
 
 function extractCookie(res: Response): string {
   const raw = res.headers.get('set-cookie')
@@ -16,15 +33,21 @@ describe('PadalaPlan Secure Backend API', () => {
   let server: Server
   let baseUrl: string
   let dbClose: () => void
+  let db: DatabaseSync
+  let pepper: string
 
   before(async () => {
-    const { app, db } = createApp({
+    const created = createApp({
       dbPath: ':memory:',
       sessionSecret: 'test-session-secret-0123456789abcdef',
       nodeEnv: 'test',
       authRateLimitMax: 16,
       authRateLimitWindowMs: 60_000,
+      admissionOpen: true,
     })
+    db = created.db
+    pepper = created.config.inviteCodePepper
+    const { app } = created
     dbClose = () => db.close()
     await new Promise<void>((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
@@ -41,16 +64,12 @@ describe('PadalaPlan Secure Backend API', () => {
   })
 
   it('registers OFW sender, sets HTTP-only cookie, logs padala, updates split, and supports login/logout', async () => {
-    const regRes = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'marco.sender@example.com',
-        password: 'StrongPassword123!',
-        displayName: 'Marco',
-        familyName: 'Santos Family',
-        currency: 'USD',
-      }),
+    const regRes = await postRegister(baseUrl, db, pepper, {
+      email: 'marco.sender@example.com',
+      password: 'StrongPassword123!',
+      displayName: 'Marco',
+      familyName: 'Santos Family',
+      currency: 'USD',
     })
     assert.equal(regRes.status, 201)
     assert.equal(regRes.headers.get('x-content-type-options'), 'nosniff')
@@ -205,15 +224,11 @@ describe('PadalaPlan Secure Backend API', () => {
     assert.equal(forbiddenCheckout.status, 403)
 
     // Register a second unrelated household
-    const reg2 = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'other.sender@example.com',
-        password: 'OtherPassword123!',
-        displayName: 'Marco',
-        familyName: 'Santos Family',
-      }),
+    const reg2 = await postRegister(baseUrl, db, pepper, {
+      email: 'other.sender@example.com',
+      password: 'OtherPassword123!',
+      displayName: 'Marco',
+      familyName: 'Santos Family',
     })
     assert.equal(reg2.status, 201)
     const sender2Cookie = extractCookie(reg2)
@@ -384,17 +399,13 @@ describe('PadalaPlan Secure Backend API', () => {
       alerts: { enabled: false, currency: 'SGD', threshold: 44.2 },
       digestLang: 'tl',
     }
-    const res = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'carry.over@example.com',
-        password: 'StrongPassword123!',
-        displayName: 'Carry',
-        familyName: 'Carry Family',
-        currency: 'SGD',
-        initialState,
-      }),
+    const res = await postRegister(baseUrl, db, pepper, {
+      email: 'carry.over@example.com',
+      password: 'StrongPassword123!',
+      displayName: 'Carry',
+      familyName: 'Carry Family',
+      currency: 'SGD',
+      initialState,
     })
     assert.equal(res.status, 201)
     const cookie = extractCookie(res)
@@ -428,17 +439,13 @@ describe('PadalaPlan Secure Backend API', () => {
     assert.ok(data.state.activity.some((a) => a.action === 'local_data_carried_over'))
 
     // Empty local state is still honoured (no sample bills injected)
-    const emptyRes = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'carry.empty@example.com',
-        password: 'StrongPassword123!',
-        displayName: 'Empty',
-        familyName: 'Empty Family',
-        currency: 'USD',
-        initialState: { remittances: [], bills: [] },
-      }),
+    const emptyRes = await postRegister(baseUrl, db, pepper, {
+      email: 'carry.empty@example.com',
+      password: 'StrongPassword123!',
+      displayName: 'Empty',
+      familyName: 'Empty Family',
+      currency: 'USD',
+      initialState: { remittances: [], bills: [] },
     })
     assert.equal(emptyRes.status, 201)
     const emptyData = (await emptyRes.json()) as { state: { items: unknown[]; padalas: unknown[] } }
@@ -446,33 +453,25 @@ describe('PadalaPlan Secure Backend API', () => {
     assert.equal(emptyData.state.padalas.length, 0)
 
     // Without initialState the clean starter bills are still seeded
-    const plainRes = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'carry.plain@example.com',
-        password: 'StrongPassword123!',
-        displayName: 'Plain',
-        familyName: 'Plain Family',
-        currency: 'USD',
-      }),
+    const plainRes = await postRegister(baseUrl, db, pepper, {
+      email: 'carry.plain@example.com',
+      password: 'StrongPassword123!',
+      displayName: 'Plain',
+      familyName: 'Plain Family',
+      currency: 'USD',
     })
     assert.equal(plainRes.status, 201)
     const plainData = (await plainRes.json()) as { state: { items: Array<{ name: string }> } }
     assert.ok(plainData.state.items.some((i) => i.name === 'Meralco Electricity'))
 
     // Invalid initialState is rejected
-    const badRes = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'carry.bad@example.com',
-        password: 'StrongPassword123!',
-        displayName: 'Bad',
-        familyName: 'Bad Family',
-        currency: 'USD',
-        initialState: { bills: [{ bucket: 'nope', name: 'x', amount: 1 }] },
-      }),
+    const badRes = await postRegister(baseUrl, db, pepper, {
+      email: 'carry.bad@example.com',
+      password: 'StrongPassword123!',
+      displayName: 'Bad',
+      familyName: 'Bad Family',
+      currency: 'USD',
+      initialState: { bills: [{ bucket: 'nope', name: 'x', amount: 1 }] },
     })
     assert.equal(badRes.status, 400)
 
@@ -514,16 +513,12 @@ describe('PadalaPlan Secure Backend API', () => {
   })
 
   it('accepts newly added OFW corridors (GBP, JPY) end-to-end for register, alerts, and remittances', async () => {
-    const regRes = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'gbp.sender@example.com',
-        password: 'StrongPassword123!',
-        displayName: 'Sender',
-        familyName: 'Household',
-        currency: 'GBP',
-      }),
+    const regRes = await postRegister(baseUrl, db, pepper, {
+      email: 'gbp.sender@example.com',
+      password: 'StrongPassword123!',
+      displayName: 'Sender',
+      familyName: 'Household',
+      currency: 'GBP',
     })
     assert.equal(regRes.status, 201, 'GBP should be accepted at registration')
     const cookie = extractCookie(regRes)
@@ -624,17 +619,23 @@ describe('Capacitor / cross-site session cookies and CORS', () => {
   let server: Server
   let baseUrl: string
   let dbClose: () => void
+  let db: DatabaseSync
+  let pepper: string
   const email = 'webview.sender@example.com'
   const password = 'StrongPassword123!'
 
   before(async () => {
-    const { app, db } = createApp({
+    const created = createApp({
       dbPath: ':memory:',
       sessionSecret: 'test-session-secret-0123456789abcdef',
       nodeEnv: 'test',
       authRateLimitMax: 100,
       authRateLimitWindowMs: 60_000,
+      admissionOpen: true,
     })
+    db = created.db
+    pepper = created.config.inviteCodePepper
+    const { app } = created
     dbClose = () => db.close()
     await new Promise<void>((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
@@ -651,11 +652,13 @@ describe('Capacitor / cross-site session cookies and CORS', () => {
   })
 
   it('keeps SameSite=Lax without Secure for plain HTTP local dev', async () => {
-    const res = await fetch(baseUrl + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173' },
-      body: JSON.stringify({ email, password, displayName: 'Webview', familyName: 'Reyes Family', currency: 'USD' }),
-    })
+    const res = await postRegister(
+      baseUrl,
+      db,
+      pepper,
+      { email, password, displayName: 'Webview', familyName: 'Reyes Family', currency: 'USD' },
+      { Origin: 'http://localhost:5173' },
+    )
     assert.equal(res.status, 201)
     const cookie = res.headers.get('set-cookie') ?? ''
     assert.ok(cookie.includes('SameSite=Lax'), cookie)
