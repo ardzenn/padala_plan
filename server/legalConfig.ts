@@ -1,8 +1,8 @@
 /**
  * Central public operator details for compliance pages.
  * Address is barangay/city level only — do not add a building name.
- * Formal NPC DPO registration remains flagged for licensed PH attorney review
- * prior to real-user launch.
+ * Formal NPC DPO registration check stays flagged for licensed PH attorney review prior to real-user launch.
+ * Keep that attorney-flag note internal: do not render it on /privacy, /terms, or /account-deletion.
  */
 export const OPERATOR_LEGAL_NAME = 'Ardon Garcia'
 export const OPERATOR_ADDRESS = 'Barangay 175, Caloocan City, Metro Manila, Philippines'
@@ -11,8 +11,6 @@ export const DPO_EMAIL = 'privacy@padalaplan.asia'
 export const DATA_PRIVACY_CONTACT_NAME = 'Ardon Garcia'
 export const DATA_PRIVACY_CONTACT_ROLE = 'Founder / Data Privacy Contact'
 export const DATA_PRIVACY_CONTACT_LINE = `${DATA_PRIVACY_CONTACT_NAME} (${DATA_PRIVACY_CONTACT_ROLE}), ${DPO_EMAIL}`
-export const NPC_DPO_REGISTRATION_NOTE =
-  'Formal NPC DPO registration check stays flagged for licensed PH attorney review prior to real-user launch.'
 
 export const APP_NAME = 'PadalaPlan'
 export const APP_PACKAGE = 'com.zenyx.padalaplan'

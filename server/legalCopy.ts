@@ -7,7 +7,6 @@ import {
   LEGAL_LAST_UPDATED,
   LOG_RETENTION_WINDOW,
   NO_FINANCIAL_FEATURES_STATEMENT,
-  NPC_DPO_REGISTRATION_NOTE,
   OPERATOR_ADDRESS,
   OPERATOR_LEGAL_NAME,
   PROOF_LINK_TTL_DAYS,
@@ -37,7 +36,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
   title: 'Privacy Policy',
   eyebrow: `${APP_NAME} · ${APP_PACKAGE}`,
   intro: [
-    `This Privacy Policy explains how ${APP_NAME} ("PadalaPlan") collects, uses, stores, and deletes information. Developer / operator: ${operatorLine}. Support: ${SUPPORT_EMAIL}. Privacy / data privacy contact: ${DATA_PRIVACY_CONTACT_LINE}. ${NPC_DPO_REGISTRATION_NOTE} Last updated: ${LEGAL_LAST_UPDATED}.`,
+    `This Privacy Policy explains how ${APP_NAME} ("PadalaPlan") collects, uses, stores, and deletes information. Developer / operator: ${operatorLine}. Support: ${SUPPORT_EMAIL}. Privacy / data privacy contact: ${DATA_PRIVACY_CONTACT_LINE}. Last updated: ${LEGAL_LAST_UPDATED}.`,
     `${APP_NAME} is a manual household remittance record-tracker, bill handoff, and savings planner for OFW senders and families in the Philippines. ${NO_FINANCIAL_FEATURES_STATEMENT} PadalaPlan does not hold balances, process payments, or operate as a remittance company, bank, e-money issuer, or money service business.`,
   ],
   blocks: [
@@ -100,7 +99,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
     {
       heading: 'Your rights under RA 10173',
       paragraphs: [
-        `You may request access, correction, or deletion of personal information, and you may withdraw consent for optional processing such as public proof links, subject to the audit-history design of household records. Receipt confirmation history is append-only while the account exists; full account deletion permanently purges that history. Contact ${DATA_PRIVACY_CONTACT_LINE} for privacy requests. ${NPC_DPO_REGISTRATION_NOTE}`,
+        `You may request access, correction, or deletion of personal information, and you may withdraw consent for optional processing such as public proof links, subject to the audit-history design of household records. Receipt confirmation history is append-only while the account exists; full account deletion permanently purges that history. Contact ${DATA_PRIVACY_CONTACT_LINE} for privacy requests.`,
       ],
     },
     {
@@ -112,7 +111,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
     {
       heading: 'Contact',
       paragraphs: [
-        `Privacy / data privacy contact: ${DATA_PRIVACY_CONTACT_LINE}. General support: ${SUPPORT_EMAIL}. Public address: ${OPERATOR_ADDRESS}. Operator: ${OPERATOR_LEGAL_NAME}. ${NPC_DPO_REGISTRATION_NOTE}`,
+        `Privacy / data privacy contact: ${DATA_PRIVACY_CONTACT_LINE}. General support: ${SUPPORT_EMAIL}. Public address: ${OPERATOR_ADDRESS}. Operator: ${OPERATOR_LEGAL_NAME}.`,
       ],
     },
   ],
@@ -175,7 +174,7 @@ export const TERMS_DOCUMENT: LegalDocument = {
     {
       heading: 'Contact',
       paragraphs: [
-        `Support: ${SUPPORT_EMAIL}. Privacy / data privacy contact: ${DATA_PRIVACY_CONTACT_LINE}. Operator: ${OPERATOR_LEGAL_NAME}, ${OPERATOR_ADDRESS}. ${NPC_DPO_REGISTRATION_NOTE}`,
+        `Support: ${SUPPORT_EMAIL}. Privacy / data privacy contact: ${DATA_PRIVACY_CONTACT_LINE}. Operator: ${OPERATOR_LEGAL_NAME}, ${OPERATOR_ADDRESS}.`,
       ],
     },
   ],
@@ -231,7 +230,7 @@ export const ACCOUNT_DELETION_DOCUMENT: LegalDocument = {
     {
       heading: '5. Contact & Data Privacy Rights',
       paragraphs: [
-        `For deletion assistance or Philippine Data Privacy Act (RA 10173) inquiries, contact ${DATA_PRIVACY_CONTACT_LINE}. Support: ${SUPPORT_EMAIL}. Operator address: ${OPERATOR_ADDRESS}. ${NPC_DPO_REGISTRATION_NOTE}`,
+        `For deletion assistance or Philippine Data Privacy Act (RA 10173) inquiries, contact ${DATA_PRIVACY_CONTACT_LINE}. Support: ${SUPPORT_EMAIL}. Operator address: ${OPERATOR_ADDRESS}.`,
       ],
     },
   ],

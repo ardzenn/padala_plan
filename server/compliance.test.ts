@@ -7,7 +7,6 @@ import {
   DATA_PRIVACY_CONTACT_LINE,
   DPO_EMAIL,
   NO_FINANCIAL_FEATURES_STATEMENT,
-  NPC_DPO_REGISTRATION_NOTE,
   OPERATOR_ADDRESS,
   OPERATOR_LEGAL_NAME,
   OPERATOR_PLACEHOLDERS,
@@ -65,8 +64,14 @@ describe('Public compliance routes', () => {
       assert.ok(html.includes(OPERATOR_ADDRESS), 'operator address must be visible')
       assert.ok(html.includes(DPO_EMAIL), 'privacy contact email must be visible')
       assert.ok(html.includes(DATA_PRIVACY_CONTACT_LINE), 'founder / data privacy contact must be visible')
-      assert.ok(html.includes(NPC_DPO_REGISTRATION_NOTE), 'NPC DPO registration review note must be visible')
       assert.ok(html.includes(SUPPORT_EMAIL), 'support email must be visible')
+      assert.equal(
+        html.includes('Formal NPC DPO registration check stays flagged for licensed PH attorney review prior to real-user launch.'),
+        false,
+        `${path} must not render the internal NPC DPO attorney-flag note`,
+      )
+      assert.equal(html.toLowerCase().includes('licensed ph attorney'), false, `${path} must not render internal attorney-flag wording`)
+      assert.equal(html.toLowerCase().includes('npc dpo registration'), false, `${path} must not render internal NPC DPO registration wording`)
       for (const placeholder of OPERATOR_PLACEHOLDERS) {
         assert.equal(html.includes(placeholder), false, `${path} must not contain ${placeholder}`)
       }
