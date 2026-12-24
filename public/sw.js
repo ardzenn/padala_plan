@@ -1,15 +1,19 @@
 /* PadalaPlan service worker — offline-first app shell + runtime asset cache.
    Bump CACHE_VERSION whenever the caching strategy changes. */
-const CACHE_VERSION = 'padalaplan-v3';
+const CACHE_VERSION = 'padalaplan-v4';
 const SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
   './favicon.png',
+  './favicon.svg',
+  './favicon.ico',
   './apple-touch-icon.png',
   './icon-192.png',
   './icon-512.png',
   './icon-512-maskable.png',
+  './brand/mark-on-light.svg',
+  './brand/mark-on-dark.svg',
 ];
 
 self.addEventListener('install', (event) => {

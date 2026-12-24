@@ -137,6 +137,8 @@ dd {
   width: 38px;
   height: 38px;
   flex: none;
+  display: block;
+  object-fit: contain;
 }
 .brand-text {
   display: flex;
