@@ -7,6 +7,101 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Release signing credentials come only from untracked android/keystore.properties
+// or PADALA_* environment variables. Never hardcode secrets and never fall back
+// to the debug keystore for release artifacts.
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { stream ->
+        keystoreProperties.load(stream)
+    }
+}
+
+def firstNonBlank = { String... values ->
+    for (String value : values) {
+        if (value != null && !value.trim().isEmpty()) {
+            return value.trim()
+        }
+    }
+    return ''
+}
+
+def releaseStoreFilePath = firstNonBlank(
+    keystoreProperties.getProperty('storeFile'),
+    System.getenv('PADALA_STORE_FILE')
+)
+def releaseStorePassword = firstNonBlank(
+    keystoreProperties.getProperty('storePassword'),
+    System.getenv('PADALA_STORE_PASSWORD')
+)
+def releaseKeyAlias = firstNonBlank(
+    keystoreProperties.getProperty('keyAlias'),
+    System.getenv('PADALA_KEY_ALIAS')
+)
+def releaseKeyPassword = firstNonBlank(
+    keystoreProperties.getProperty('keyPassword'),
+    System.getenv('PADALA_KEY_PASSWORD')
+)
+
+def missingReleaseSigningFields = []
+if (!releaseStoreFilePath) {
+    missingReleaseSigningFields << 'storeFile / PADALA_STORE_FILE'
+}
+if (!releaseStorePassword) {
+    missingReleaseSigningFields << 'storePassword / PADALA_STORE_PASSWORD'
+}
+if (!releaseKeyAlias) {
+    missingReleaseSigningFields << 'keyAlias / PADALA_KEY_ALIAS'
+}
+if (!releaseKeyPassword) {
+    missingReleaseSigningFields << 'keyPassword / PADALA_KEY_PASSWORD'
+}
+def hasReleaseSigningCredentials = missingReleaseSigningFields.isEmpty()
+
+def resolveReleaseStoreFile = {
+    if (!releaseStoreFilePath) {
+        return null
+    }
+    def candidate = new File(releaseStoreFilePath)
+    if (!candidate.isAbsolute()) {
+        candidate = rootProject.file(releaseStoreFilePath)
+    }
+    return candidate
+}
+
+def isReleasePackagingTask = { String taskName ->
+    def name = taskName.toLowerCase()
+    if (!name.contains('release') || name.contains('debug')) {
+        return false
+    }
+    return name.contains('assemble') ||
+        name.contains('bundle') ||
+        name.contains('package') ||
+        name.contains('install') ||
+        name.startsWith('sign')
+}
+
+gradle.taskGraph.whenReady { graph ->
+    def requestedReleasePackaging = graph.allTasks.any { task ->
+        isReleasePackagingTask(task.name)
+    }
+    if (!requestedReleasePackaging) {
+        return
+    }
+    if (!hasReleaseSigningCredentials) {
+        throw new GradleException(
+            "Release signing credentials are incomplete. Provide storeFile, storePassword, keyAlias, and keyPassword in untracked android/keystore.properties, or set PADALA_STORE_FILE, PADALA_STORE_PASSWORD, PADALA_KEY_ALIAS, and PADALA_KEY_PASSWORD. Missing: ${missingReleaseSigningFields.join(', ')}. Debug builds (assembleDebug) do not require these credentials. Release builds never fall back to debug signing."
+        )
+    }
+    def store = resolveReleaseStoreFile()
+    if (store == null || !store.isFile()) {
+        throw new GradleException(
+            "Release keystore file was not found at '${store}'. Set storeFile in untracked android/keystore.properties or PADALA_STORE_FILE to an existing .jks or .keystore path. Release builds never fall back to debug signing."
+        )
+    }
+}
+
 android {
     namespace = "com.zenyx.padalaplan"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -23,10 +118,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (hasReleaseSigningCredentials) {
+                storeFile resolveReleaseStoreFile()
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigningCredentials) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }
