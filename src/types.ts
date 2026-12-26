@@ -60,6 +60,10 @@ export interface BudgetItem {
   receiptImage?: string
   paidBy?: string
   paidAt?: string
+  /** When paid/unpaid last changed. The newest change wins when two phones are merged. */
+  statusAt?: string
+  /** A receipt photo exists, but on the phone of the person who marked this paid. */
+  photoElsewhere?: boolean
 }
 
 export interface ActivityEntry {
@@ -89,4 +93,20 @@ export interface AppState {
   familyName: string
   digestLang: 'en' | 'tl'
   activity?: ActivityEntry[]
+}
+
+export type Role = 'sender' | 'family'
+
+/** One household notebook, stored only on this device. */
+export interface Notebook extends AppState {
+  /** Shared by every phone that follows the same household. */
+  householdId: string
+  ownerName: string
+  role: Role
+  /** Family phones only: time of the newest sender update applied here. */
+  lastSenderAt?: string
+  lastBackupAt?: string
+  /** Last edit made on this phone, and last time an update was sent from it. */
+  changedAt?: string
+  lastSharedAt?: string
 }

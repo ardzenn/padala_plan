@@ -1,4 +1,4 @@
-import type { AppState, Currency } from '../types'
+import type { Currency, Notebook } from '../types'
 
 export const CURRENCY_META: Record<Currency, { name: string }> = {
   USD: { name: 'US Dollar' },
@@ -91,7 +91,11 @@ export const PROVIDER_COST_MODEL: {
   { name: 'Taptap Send', note: 'Low fee, wallet payout', feePct: 0, feeFixed: 0.99, marginPct: 0.8 },
 ]
 
-export const DEFAULT_STATE: AppState = {
+/** Made-up records for the interactive demo. Never saved. */
+export const DEMO_NOTEBOOK: Notebook = {
+  householdId: 'demo',
+  role: 'sender',
+  ownerName: 'Demo Sender',
   view: 'sender',
   currency: 'USD',
   familyName: 'Dela Cruz Family',

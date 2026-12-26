@@ -480,7 +480,7 @@ export function HelpCenter({
         <article className="docs-article" key={article.slug} data-testid="docs-article">
           <header className="docs-article-head">
             <p className="docs-breadcrumb">
-              <span>{activeTab === 'getting-started' ? 'Getting Started' : 'Guides & Security'}</span>
+              <span>{activeTab === 'getting-started' ? 'Getting Started' : 'Guides & Privacy'}</span>
               <span aria-hidden="true">/</span>
               <span>{groupLabel}</span>
             </p>

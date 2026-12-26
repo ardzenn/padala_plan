@@ -1,53 +1,37 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { BudgetItem, Currency, Padala, Split } from '../types'
+import { useMemo, useState } from 'react'
+import type { BudgetItem, Notebook } from '../types'
 import { monthLabel, php } from '../utils/format'
-import { appendVerifyLink, buildDigest, ordinal } from '../utils/smartEngine'
+import { ordinal } from '../utils/smartEngine'
 import type { DigestLang } from '../utils/smartEngine'
-import type { CreateSnapshotResponse } from '../utils/api'
-import { buildVerifyShareUrl } from '../utils/api'
 import { MarkPaidModal, ReceiptLightbox } from './MarkPaidModal'
+import { ShareUpdate } from './ShareUpdate'
 import { TextSizeControl } from './TextSizeControl'
 
 export function FamilyView({
-  familyName,
-  padalas,
-  split,
-  items,
+  notebook,
+  demo,
   monthTotalPhp,
   rates,
-  lang,
   onLang,
   onMarkBillPaid,
   onUnmarkBill,
-  onCreateVerifiedLink,
-  onOpenVerify,
-  synced = false,
+  onShared,
+  onReceive,
 }: {
-  familyName: string
-  padalas: Padala[]
-  split: Split
-  items: BudgetItem[]
+  notebook: Notebook
+  demo: boolean
   monthTotalPhp: number
-  rates: Record<Currency, number>
-  lang: DigestLang
+  rates: Record<string, number>
   onLang: (l: DigestLang) => void
   onMarkBillPaid: (item: BudgetItem, proof: { paymentRef?: string; receiptImage?: string }) => void
   onUnmarkBill: (item: BudgetItem) => void
-  onCreateVerifiedLink: (lang: DigestLang) => Promise<CreateSnapshotResponse>
-  onOpenVerify: (id: string) => void
-  /** True when signed into a synced household. */
-  synced?: boolean
+  onShared: () => void
+  onReceive: () => void
 }) {
+  const { familyName, split, items, digestLang: lang } = notebook
   const tl = lang === 'tl'
   const [markingItem, setMarkingItem] = useState<BudgetItem | null>(null)
   const [viewingProof, setViewingProof] = useState<BudgetItem | null>(null)
-  const [snapshot, setSnapshot] = useState<CreateSnapshotResponse | null>(null)
-  // A demo preview link must not linger after signing in (and vice versa).
-  useEffect(() => {
-    setSnapshot(null)
-  }, [synced])
-  const [busy, setBusy] = useState(false)
-  const [copied, setCopied] = useState(false)
 
   const bills = useMemo(() => items.filter((i) => i.bucket === 'bills'), [items])
   const savingsItems = useMemo(() => items.filter((i) => i.bucket === 'savings'), [items])
@@ -57,30 +41,6 @@ export function FamilyView({
   const savingsPct = Math.min(100, Math.round((savingsBudget / savingsGoal) * 100))
 
   const paidCount = bills.filter((b) => b.paid).length
-
-  async function handleShareVerified() {
-    setBusy(true)
-    try {
-      const snap = snapshot ?? (await onCreateVerifiedLink(lang))
-      setSnapshot(snap)
-      const url = buildVerifyShareUrl(snap.verifyUrl)
-      const text = appendVerifyLink(
-        buildDigest({ familyName, monthTotalPhp, padalas, items, split, midRates: rates, synced }, lang),
-        url,
-        lang,
-        synced,
-      )
-      try {
-        await navigator.clipboard.writeText(text)
-      } catch {
-        // ignore clipboard errors in restricted browsers
-      }
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 3000)
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return (
     <main className="calm-shell family-shell" data-testid="family-view">
@@ -157,7 +117,7 @@ export function FamilyView({
                         className="verified-paid-pill"
                         onClick={() => setViewingProof(b)}
                       >
-                        ✓ {tl ? 'Bayad' : 'Verified Paid'}{b.receiptImage ? ' 📎' : ''}
+                        ✓ {tl ? 'Bayad' : 'Paid'}{b.receiptImage ? ' 📎' : ''}
                       </button>
                       <button type="button" className="btn-link-subtle" onClick={() => onUnmarkBill(b)}>
                         {tl ? 'Ibalik' : 'Undo'}
@@ -184,7 +144,7 @@ export function FamilyView({
           <div className="savings-row">
             <strong className="mono">{php(savingsBudget, true)}</strong>
             <span className="muted">
-              {tl ? `target: ${php(savingsGoal, true)} (${savingsPct}%)` : `of ${php(savingsGoal, true)} monthly goal (${savingsPct}%)`}
+              {savingsItems.length === 0 ? (tl ? 'nakalaan mula sa padala ngayong buwan' : 'planned from this month’s padala') : tl ? `target: ${php(savingsGoal, true)} (${savingsPct}%)` : `of ${php(savingsGoal, true)} monthly goal (${savingsPct}%)`}
             </span>
           </div>
           <div className="savings-track" aria-hidden="true">
@@ -192,40 +152,7 @@ export function FamilyView({
           </div>
         </section>
 
-        <section className="card family-share-card">
-          <div>
-            <h3>{tl ? 'Magpadala ng Verified Update' : 'Share Verified Update'}</h3>
-            <p className="muted" style={{ margin: '4px 0 0' }}>
-              {tl
-                ? 'Gumawa ng read-only link na may mga resibo para sa Messenger o Viber.'
-                : 'Creates a locked link with all paid bills and receipts for Messenger or Viber.'}
-            </p>
-          </div>
-          <div className="proof-actions">
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => void handleShareVerified()}
-              disabled={busy}
-              data-testid="family-share-verified"
-            >
-              {copied
-                ? tl ? '✓ Nakopya na!' : '✓ Copied with Verified Link'
-                : busy
-                  ? tl ? 'Ginagawa…' : 'Creating…'
-                  : tl ? 'Share Verified Update' : 'Share Verified Update'}
-            </button>
-            {snapshot && (
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => onOpenVerify(snapshot.id)}
-              >
-                {tl ? 'Buksan ang Link →' : 'Open Verified Page →'}
-              </button>
-            )}
-          </div>
-        </section>
+        <ShareUpdate notebook={notebook} demo={demo} monthTotalPhp={monthTotalPhp} rates={rates} onShared={onShared} onReceive={onReceive} />
       </div>
 
       {markingItem && (
@@ -247,6 +174,7 @@ export function FamilyView({
           paidBy={viewingProof.paidBy}
           paidAt={viewingProof.paidAt}
           image={viewingProof.receiptImage}
+          photoElsewhere={viewingProof.photoElsewhere}
           onClose={() => setViewingProof(null)}
         />
       )}

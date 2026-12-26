@@ -1,9 +1,8 @@
 /* PadalaPlan service worker — offline-first app shell + runtime asset cache.
    Bump CACHE_VERSION whenever the caching strategy changes. */
-const CACHE_VERSION = 'padalaplan-v4';
+const CACHE_VERSION = 'padalaplan-v5';
 const SHELL = [
   './',
-  './index.html',
   './manifest.webmanifest',
   './favicon.png',
   './favicon.svg',
@@ -23,7 +22,7 @@ self.addEventListener('install', (event) => {
       // Precache the hashed JS/CSS/font files referenced by index.html so the
       // very first offline visit already has the full app.
       try {
-        const res = await fetch('./index.html', { cache: 'no-cache' });
+        const res = await fetch('./', { cache: 'no-cache' });
         const html = await res.text();
         const urls = [...html.matchAll(/(?:src|href)="((?:\.\/|\/)assets\/[^"]+)"/g)].map((m) => m[1]);
         await Promise.all(urls.map((u) => cache.add(u).catch(() => undefined)));
@@ -61,11 +60,14 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_VERSION).then((c) => c.put('./index.html', copy));
+          // Never store an error page or a redirect as the offline app.
+          if (res.ok && !res.redirected) {
+            const copy = res.clone();
+            caches.open(CACHE_VERSION).then((c) => c.put('./', copy));
+          }
           return res;
         })
-        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./'))),
+        .catch(() => caches.match('./')),
     );
     return;
   }

@@ -281,8 +281,6 @@ export interface DigestInput {
   midRates: Record<string, number>
   familyName: string
   now?: Date
-  /** True when signed into a synced household; false/undefined for local demo mode. */
-  synced?: boolean
 }
 
 function isoDay(d: Date) {
@@ -352,10 +350,8 @@ export function buildDigest(input: DigestInput, lang: DigestLang): string {
     lines.push('')
     lines.push(
       'Ipon: ' +
-        php(iponSaved, true) +
-        ' set aside of the ' +
-        php(iponGoal, true) +
-        ' goal. This month’s ipon share is ' +
+        (iponGoal > 0 ? php(iponSaved, true) + ' set aside of the ' + php(iponGoal, true) + ' goal. ' : '') +
+        'This month’s ipon share is ' +
         php(iponBudget, true) +
         ' (' +
         input.split.savings +
@@ -364,12 +360,6 @@ export function buildDigest(input: DigestInput, lang: DigestLang): string {
     lines.push('')
     lines.push(alerts.length ? 'Fee / FX watch:' : 'Fee / FX watch: no unusual fees or rates this month.')
     alerts.forEach((a) => lines.push('• ' + a))
-    lines.push('')
-    lines.push(
-      input.synced
-        ? '— Synced with your PadalaPlan household · Verified by ZENYX'
-        : '— Kept privately on this device (local demo)',
-    )
   } else {
     lines.push('PadalaPlan lingguhang buod · ' + range)
     lines.push('')
@@ -395,10 +385,8 @@ export function buildDigest(input: DigestInput, lang: DigestLang): string {
     lines.push('')
     lines.push(
       'Ipon: ' +
-        php(iponSaved, true) +
-        ' ang naitabi sa ' +
-        php(iponGoal, true) +
-        ' na target. Ang hati para sa ipon ngayong buwan ay ' +
+        (iponGoal > 0 ? php(iponSaved, true) + ' ang naitabi sa ' + php(iponGoal, true) + ' na target. ' : '') +
+        'Ang hati para sa ipon ngayong buwan ay ' +
         php(iponBudget, true) +
         ' (' +
         input.split.savings +
@@ -407,24 +395,11 @@ export function buildDigest(input: DigestInput, lang: DigestLang): string {
     lines.push('')
     lines.push(alerts.length ? 'Babala sa fee / palitan:' : 'Babala sa fee / palitan: walang kakaibang fee o palitan ngayong buwan.')
     alerts.forEach((a) => lines.push('• ' + a))
-    lines.push('')
-    lines.push(
-      input.synced
-        ? '— Naka-sync sa inyong PadalaPlan household · Verified ng ZENYX'
-        : '— Naka-save lang sa device na ito (local demo)',
-    )
   }
   return lines.join('\n')
 }
 
-/** Label placed before a verify link inside the copied Messenger / Viber text. */
-export function verifyLinkLabel(lang: DigestLang, synced: boolean): string {
-  if (!synced) return 'Local Preview Link (device-only until hosted):'
-  return lang === 'tl' ? 'I-verify ang buong ulat at mga resibo:' : 'Verify numbers & receipts:'
-}
-
-/** Builds the full shareable digest text, appending the verify link with an honest label. */
-export function appendVerifyLink(digest: string, url: string | null, lang: DigestLang, synced: boolean): string {
-  if (!url) return digest
-  return digest + '\n\n' + verifyLinkLabel(lang, synced) + ' ' + url
+/** Adds the update link below the message that goes into the family chat. */
+export function appendUpdateLink(message: string, url: string, lang: DigestLang): string {
+  return message + '\n\n' + (lang === 'tl' ? 'Buksan ang update:' : 'Open the update:') + '\n' + url
 }

@@ -1508,3 +1508,25 @@ html[data-text-large='true'] :is(.topbar-inner, .top-actions, .landing-nav-inner
   min-width: 0;
   max-width: 100%;
 }
+
+/* No-server version: notebook button, share card, and phone-width fixes */
+.account-btn,
+.top-actions .currency-select {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line, #dedbd0);
+  border-radius: 12px;
+  background: #fff;
+}
+.top-actions { gap: 8px; }
+.account-btn { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-testid='share-update'] > * + *,
+.verify-section > * + * { margin-top: 12px; }
+[data-testid='update-changes'] { padding-left: 20px; list-style: disc; }
+.landing-footer-links { flex-wrap: wrap; }
+.landing-link-btn,
+.landing-nav-actions .btn-primary { white-space: nowrap; }
+@media (max-width: 640px) {
+  .landing-nav-actions .btn-ghost { display: none; }
+  .top-actions .currency-select { max-width: 6.5rem; }
+}

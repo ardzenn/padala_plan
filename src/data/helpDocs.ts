@@ -39,13 +39,13 @@ export interface HelpArticle {
 
 export const DOCS_TABS: { id: DocsTabId; label: string; defaultSlug: string }[] = [
   { id: 'getting-started', label: 'Getting Started', defaultSlug: 'about-padalaplan' },
-  { id: 'guides', label: 'Guides & Security', defaultSlug: 'sms-parser' },
+  { id: 'guides', label: 'Guides & Privacy', defaultSlug: 'sms-parser' },
 ]
 
 export const DOCS_GROUPS: { id: string; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'workspace', label: 'Workspace' },
-  { id: 'security', label: 'Security' },
+  { id: 'security', label: 'Privacy' },
 ]
 
 export const HELP_ARTICLES: HelpArticle[] = [
@@ -73,7 +73,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         id: 'privacy',
         heading: 'Private by default',
         paragraphs: [
-          'The demo workspace stays on this device. Signing in enables household sync; PadalaPlan still never asks for Wise, GCash, Maya, or bank credentials.',
+          'Your notebook is saved in this browser, on this phone. There is no account and no online copy. PadalaPlan never asks for Wise, GCash, Maya, or bank credentials.',
         ],
         callout: {
           tone: 'security',
@@ -96,7 +96,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         heading: 'Log a padala',
         steps: [
           { title: 'Open OFW Sender', body: 'Use the Sender tab, then + Log Padala.' },
-          { title: 'Enter the transfer', body: 'Add the provider, amount, fee, and pesos received.' },
+          { title: 'Enter the transfer', body: 'Add the amount, provider, and fee. PadalaPlan estimates the pesos received.' },
           { title: 'Review the split', body: 'Bills, savings, and allowance update from the month total.' },
         ],
       },
@@ -104,7 +104,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         id: 'rates',
         heading: 'Rates and alerts',
         paragraphs: [
-          'The Rates tab compares typical Wise, Remitly, and Taptap Send outcomes and can alert you when a target peso rate is reached.',
+          'The Rates tab estimates what Wise, Remitly, and Taptap Send would deliver, based on typical fees. You can set a target rate, and the app shows a notice when you open it and the rate has been reached.',
         ],
       },
     ],
@@ -121,7 +121,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         id: 'using-family-view',
         heading: 'Using Family View',
         paragraphs: [
-          'Family View shows the month total, unpaid bills, and a weekly digest in English or Tagalog. Mark a bill paid and attach a receipt photo when you can.',
+          'Family View shows the month total, unpaid bills, and savings in English or Tagalog. Mark a bill paid, then send your update so the sender can see it.',
         ],
       },
     ],
@@ -152,29 +152,69 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ],
   },
   {
+    slug: 'sharing',
+    title: 'Sharing with family',
+    subtitle: 'How update links work between two phones.',
+    tab: 'getting-started',
+    group: 'workspace',
+    icon: 'repeat',
+    sections: [
+      {
+        id: 'send',
+        heading: 'Send and receive updates',
+        steps: [
+          { title: 'Sender: open Share', body: 'Tap Send or Copy message, then paste it into Messenger or Viber.' },
+          { title: 'Family: open the link', body: 'Enter your name to open the checklist. Mark bills paid, then send your update back.' },
+          { title: 'Sender: add the reply', body: 'Copy the reply, open PadalaPlan, tap "I received an update", and paste. Check the changes, then add them.' },
+        ],
+        callout: {
+          tone: 'tip',
+          title: 'Why paste instead of tapping the link?',
+          body: 'Chat apps open links in their own browser, which cannot see the notebook saved in Chrome, Safari, or your Home Screen app. Pasting always works.',
+        },
+      },
+      {
+        id: 'rules',
+        heading: 'Which change wins',
+        bullets: [
+          'The sender decides the bills, amounts, transfers, and split.',
+          'Anyone in the family can mark a bill paid. The latest change wins.',
+          'Opening the same link twice does no harm.',
+          'Links include transfers from this month and last month. Receipt photos stay on the phone that added them.',
+        ],
+      },
+    ],
+  },
+  {
     slug: 'security',
-    title: 'Security and household sync',
-    subtitle: 'How sign-in, invites, and verified links work.',
+    title: 'Privacy and backups',
+    subtitle: 'Where your records are, and how not to lose them.',
     tab: 'guides',
     group: 'security',
     icon: 'shield',
     sections: [
       {
-        id: 'accounts',
-        heading: 'Accounts',
-        bullets: [
-          'Sender accounts can invite family with a one-time PADALA code.',
-          'Family accounts see Family View and Help Center.',
-          'Verified snapshot links can be shared without giving the recipient a password.',
+        id: 'backups',
+        heading: 'Save a backup',
+        steps: [
+          { title: 'Tap your name', body: 'It is at the top of the app.' },
+          { title: 'Save backup file', body: 'Keep the file in your email, Google Drive, or computer. It is not locked, so keep it private.' },
+          { title: 'Restore when needed', body: 'On a new phone, open PadalaPlan, choose Restore backup, and pick the file.' },
         ],
         callout: {
-          tone: 'tip',
-          title: 'Keep invite codes private',
-          body: 'A family invite is one-time. Share it only with the person joining the household.',
+          tone: 'security',
+          title: 'There is no online copy',
+          body: 'If your phone is lost or browser data is cleared, nobody can recover your records without your backup file.',
         },
+      },
+      {
+        id: 'questions',
+        heading: 'Common questions',
         faqs: [
           { q: 'Does PadalaPlan store bank passwords?', a: 'No. There is no bank or e-wallet login.' },
-          { q: 'Can I use it offline?', a: 'Yes. The local workspace and parser work without a network connection.' },
+          { q: 'Can I use it offline?', a: 'Yes, after your first visit. Sending an update and refreshing exchange rates need a connection.' },
+          { q: 'Can I cancel a link I sent?', a: 'No. Anyone who has the link can read it, so send it only to people you trust.' },
+          { q: 'Are the records verified?', a: 'No. They are what each person typed. PadalaPlan does not check with banks or billers.' },
         ],
       },
     ],

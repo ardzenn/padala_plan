@@ -1,6 +1,6 @@
 /**
  * Compresses an uploaded receipt photo client-side into a small JPEG data URL
- * (max 720px, ~40-140KB) safe for fast mobile sync and SQLite storage.
+ * (max 720px, ~40-140KB) small enough to keep in this browser's storage.
  */
 export async function compressReceiptFile(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) {
@@ -48,23 +48,4 @@ export async function compressReceiptFile(file: File): Promise<string> {
     img.onerror = () => reject(new Error('Could not process that image.'))
     img.src = dataUrl
   })
-}
-
-export const DEMO_SNAPSHOT_PREFIX = 'padalaplan_demo_snapshot_'
-
-export function saveDemoSnapshot(id: string, data: unknown): void {
-  try {
-    localStorage.setItem(DEMO_SNAPSHOT_PREFIX + id, JSON.stringify(data))
-  } catch {
-    // ignore storage quota issues in demo mode
-  }
-}
-
-export function loadDemoSnapshot<T>(id: string): T | null {
-  try {
-    const raw = localStorage.getItem(DEMO_SNAPSHOT_PREFIX + id)
-    return raw ? (JSON.parse(raw) as T) : null
-  } catch {
-    return null
-  }
 }

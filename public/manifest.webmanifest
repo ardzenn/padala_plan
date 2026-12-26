@@ -3,7 +3,7 @@
   "name": "PadalaPlan by ZENYX — OFW Remittance & Budget Tracker",
   "short_name": "PadalaPlan",
   "description": "PadalaPlan by ZENYX — track padala, exchange rates, and split each remittance across bills, ipon, and family allowance. Works offline.",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

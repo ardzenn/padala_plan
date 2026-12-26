@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Currency, ViewMode } from '../types'
+import type { Currency, Role, ViewMode } from '../types'
 import { CURRENCIES } from '../types'
 import { CURRENCY_META } from '../data/defaults'
-import type { AuthUser } from '../utils/api'
 import { TextSizeControl } from './TextSizeControl'
 import { BrandMark } from './BrandMark'
 
@@ -18,19 +17,21 @@ export function Header({
   onView,
   currency,
   onCurrency,
-  user,
-  onOpenAccount,
+  role,
+  notebookLabel,
+  onOpenNotebook,
   onBackHome,
 }: {
   view: ViewMode
   onView: (v: ViewMode) => void
   currency: Currency
   onCurrency: (c: Currency) => void
-  user: AuthUser | null
-  onOpenAccount: () => void
+  role: Role
+  notebookLabel: string
+  onOpenNotebook: () => void
   onBackHome: () => void
 }) {
-  const isFamilyAccount = user?.role === 'family'
+  const isFamilyAccount = role === 'family'
 
   const segments: SegmentItem[] = isFamilyAccount
     ? [
@@ -139,12 +140,11 @@ export function Header({
 
           <button
             type="button"
-            className={'account-btn' + (user ? ' is-authed' : '')}
-            onClick={onOpenAccount}
-            data-testid="open-account"
+            className="account-btn"
+            onClick={onOpenNotebook}
+            data-testid="open-notebook"
           >
-            <span className={'sync-dot' + (user ? ' is-synced' : '')} aria-hidden="true" />
-            <span>{user ? user.displayName : 'Sign in'}</span>
+            <span>{notebookLabel}</span>
           </button>
         </div>
       </div>

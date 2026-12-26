@@ -1,19 +1,19 @@
 # PadalaPlan by ZENYX — Mobile Release Guide (Android & iOS via Capacitor)
 
+> **Not needed for the free version.** People can install PadalaPlan from the browser at no cost. Google Play and Apple
+> both charge developer fees. The native apps have also not been tested with the no-server version: file downloads
+> (backup and CSV) and the share sheet need checking inside the Capacitor WebView first.
+
 PadalaPlan is already configured with Capacitor (`capacitor.config.ts`, `appId: "com.zenyx.padalaplan"`, `appName: "PadalaPlan"`, `webDir: "dist"`) and both native projects (`android/` and `ios/`) are generated and synced.
 
 ---
 
 ## Before Building a Production Native Binary
 
-1. **Point the native app at your HTTPS backend API:**
-   In local dev, the web app uses same-origin `/api/*`. For a standalone Android or iOS binary talking to your hosted backend, build with `VITE_API_BASE`:
-   ```bash
-   VITE_API_BASE=https://api.your-domain.com npm run cap:sync
-   ```
-   (Leave `VITE_API_BASE` unset if you want a 100% offline local-only mobile build.)
-
-2. **Add your production domain to `CORS_ORIGINS`** on the backend if needed (`capacitor://localhost`, `http://localhost`, and `https://localhost` are already allowed by default).
+Shared links must point to a public website. Set its address when building:
+```bash
+VITE_PUBLIC_URL=https://your-site.pages.dev npm run cap:sync
+```
 
 ---
 
@@ -41,7 +41,7 @@ PadalaPlan is already configured with Capacitor (`capacitor.config.ts`, `appId: 
    - Output lands at `android/app/release/app-release.aab`.
 5. **Upload to Google Play Console:**
    - Create app **PadalaPlan** (`com.zenyx.padalaplan`) in Google Play Console.
-   - Complete Data Safety (no bank logins; optional email/budget sync), Privacy Policy URL, screenshots, and upload `app-release.aab` to Internal Testing → Production.
+   - Complete Data Safety (records stay on the device; users may share them by link), Privacy Policy URL, screenshots, and upload `app-release.aab` to Internal Testing → Production.
 
 ---
 

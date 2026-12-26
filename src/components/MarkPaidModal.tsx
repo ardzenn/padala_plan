@@ -108,8 +108,8 @@ export function MarkPaidModal({
 
           <p className="proof-note">
             {tl
-              ? 'Lalabas ang reference number at resibo sa verified weekly link para madaling ma-check ng pamilya.'
-              : 'Adding a reference # or receipt photo shows up in your verified weekly summary link.'}
+              ? 'Kasama ang reference number sa update na ipapadala mo. Ang larawan ay mananatili sa phone na ito.'
+              : 'The reference # is included when you send an update. The photo stays on this phone.'}
           </p>
 
           <div className="modal-actions">
@@ -132,6 +132,7 @@ export function ReceiptLightbox({
   paidBy,
   paidAt,
   image,
+  photoElsewhere,
   onClose,
 }: {
   title: string
@@ -139,6 +140,7 @@ export function ReceiptLightbox({
   paidBy?: string
   paidAt?: string
   image?: string
+  photoElsewhere?: boolean
   onClose: () => void
 }) {
   return (
@@ -146,7 +148,7 @@ export function ReceiptLightbox({
       <div className="modal-card modal-card-sm" onClick={(e) => e.stopPropagation()} data-testid="receipt-lightbox">
         <div className="modal-head">
           <div>
-            <p className="eyebrow">Verified payment proof</p>
+            <p className="eyebrow">Payment record</p>
             <h3>{title}</h3>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
@@ -181,7 +183,9 @@ export function ReceiptLightbox({
           </div>
         ) : (
           <p className="muted" style={{ margin: '12px 0 0' }}>
-            No receipt photo was attached for this payment.
+            {photoElsewhere
+              ? `The receipt photo is on ${paidBy ?? 'your family'}'s phone. Ask them to send it in your chat.`
+              : 'No receipt photo was attached for this payment.'}
           </p>
         )}
 

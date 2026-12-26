@@ -1,4 +1,4 @@
-/** Household CSV export (Remittances, Bills, Monthly Split). Mirrors src/utils/csvExport.ts. */
+/** Household CSV export (Remittances, Bills, Monthly Split). */
 
 export interface CsvRemittance {
   date: string
@@ -35,7 +35,6 @@ export interface CsvExportInput {
   householdName: string
   currency: string
   exportedAt?: string
-  source: 'synced' | 'local'
   remittances: CsvRemittance[]
   bills: CsvBill[]
   split: CsvSplit
@@ -70,7 +69,6 @@ export function buildHouseholdCsv(input: CsvExportInput): string {
   lines.push(row(['Household', input.householdName]))
   lines.push(row(['Send currency', input.currency]))
   lines.push(row(['Exported at', input.exportedAt ?? new Date().toISOString()]))
-  lines.push(row(['Source', input.source === 'synced' ? 'Synced PadalaPlan household' : 'Local demo on this device']))
   lines.push('')
 
   lines.push(row(['Remittances']))
@@ -148,24 +146,4 @@ export function downloadCsv(csv: string, filename = 'padalaplan-export.csv'): vo
   a.click()
   a.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 2000)
-}
-
-/**
- * Synced accounts download the server-generated CSV for their household.
- * Local demo mode builds the same CSV in the browser from device data.
- */
-export async function exportHouseholdCsv(
-  synced: boolean,
-  local: { householdName: string; currency: string; remittances: CsvRemittance[]; bills: CsvBill[]; split: CsvSplit },
-): Promise<'server' | 'local'> {
-  if (synced) {
-    const base = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? ''
-    const res = await fetch(base + '/api/household/export.csv', { credentials: 'include' })
-    if (!res.ok) throw new Error('Could not export CSV (' + res.status + ')')
-    const text = await res.text()
-    downloadCsv(text.startsWith('\uFEFF') ? text : '\uFEFF' + text)
-    return 'server'
-  }
-  downloadCsv(buildHouseholdCsv({ ...local, source: 'local' }))
-  return 'local'
 }

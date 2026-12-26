@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ActivityEntry, BucketId, BudgetItem, Currency, Padala, RateAlert, SenderSubTab, Split } from '../types'
+import type { BucketId, BudgetItem, Currency, Notebook, Padala, RateAlert, SenderSubTab, Split } from '../types'
 import { CURRENCIES } from '../types'
-import { CURRENCY_META, FEE_SCALE, PROVIDER_COST_MODEL } from '../data/defaults'
+import { CURRENCY_META, FEE_SCALE, OFFLINE_RATES_AS_OF, PROVIDER_COST_MODEL } from '../data/defaults'
 import type { FxState } from '../hooks/useFxRates'
-import type { AuthUser, CreateSnapshotResponse } from '../utils/api'
-import { buildVerifyShareUrl } from '../utils/api'
-import { money, monthLabel, num, php, rateDigits, round2, shortDate, todayIso, uid } from '../utils/format'
+import { money, monthKey, monthLabel, num, php, rateDigits, round2, shortDate, todayIso, uid } from '../utils/format'
 import { parseReceipt, SAMPLE_RECEIPTS } from '../utils/receiptParser'
-import { appendVerifyLink, buildDigest, ordinal, watchTransfer } from '../utils/smartEngine'
-import { exportHouseholdCsv } from '../utils/csvExport'
+import { ordinal, watchTransfer } from '../utils/smartEngine'
+import { buildHouseholdCsv, downloadCsv } from '../utils/csvExport'
 import type { DigestLang } from '../utils/smartEngine'
 import { MarkPaidModal, ReceiptLightbox } from './MarkPaidModal'
+import { ShareUpdate } from './ShareUpdate'
 
 function formatTime(iso: string): string {
   try {
@@ -28,20 +27,13 @@ function formatTime(iso: string): string {
 export function SenderWorkspace({
   subTab,
   onSubTab,
-  user,
-  familyName,
-  currency,
+  notebook,
+  demo,
   onCurrency,
-  padalas,
   monthTotalPhp,
-  items,
-  split,
   fx,
-  alert,
   onAlert,
-  digestLang,
   onDigestLang,
-  activity,
   onAddPadala,
   onRemovePadala,
   onSplit,
@@ -49,27 +41,22 @@ export function SenderWorkspace({
   onUnmarkBill,
   onAddBill,
   onRemoveBill,
-  onCreateVerifiedLink,
-  onOpenVerify,
+  onStartMonth,
+  onShared,
+  onReceive,
+  onOpenNotebook,
   prefillText,
   prefillNonce,
 }: {
   subTab: SenderSubTab
   onSubTab: (t: SenderSubTab) => void
-  user: AuthUser | null
-  familyName: string
-  currency: Currency
+  notebook: Notebook
+  demo: boolean
   onCurrency: (c: Currency) => void
-  padalas: Padala[]
   monthTotalPhp: number
-  items: BudgetItem[]
-  split: Split
   fx: FxState
-  alert: RateAlert
   onAlert: (a: RateAlert) => void
-  digestLang: DigestLang
   onDigestLang: (l: DigestLang) => void
-  activity: ActivityEntry[]
   onAddPadala: (p: Padala) => void
   onRemovePadala: (id: string) => void
   onSplit: (s: Split) => void
@@ -77,11 +64,16 @@ export function SenderWorkspace({
   onUnmarkBill: (item: BudgetItem) => void
   onAddBill: (item: Omit<BudgetItem, 'id'>) => void
   onRemoveBill: (id: string) => void
-  onCreateVerifiedLink: (lang: DigestLang) => Promise<CreateSnapshotResponse>
-  onOpenVerify: (id: string) => void
+  onStartMonth: () => void
+  onShared: () => void
+  onReceive: () => void
+  onOpenNotebook: () => void
   prefillText: string | null
   prefillNonce: number
 }) {
+  const { familyName, currency, padalas, items, split, alert } = notebook
+  const activity = notebook.activity ?? []
+
   // Overview state
   const [logOpen, setLogOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -108,17 +100,6 @@ export function SenderWorkspace({
   const [smsText, setSmsText] = useState('')
   const [smsLoggedNotice, setSmsLoggedNotice] = useState<string | null>(null)
 
-  // Weekly Proof tab state
-  const [snapshot, setSnapshot] = useState<CreateSnapshotResponse | null>(null)
-  // A demo preview link must not linger after signing in (and vice versa).
-  useEffect(() => {
-    setSnapshot(null)
-  }, [user?.id])
-  const [snapBusy, setSnapBusy] = useState(false)
-  const [exportNotice, setExportNotice] = useState<string | null>(null)
-  const [snapError, setSnapError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
-
   useEffect(() => {
     if (prefillText && prefillNonce > 0) {
       setSmsText(prefillText)
@@ -134,6 +115,11 @@ export function SenderWorkspace({
   const allowanceBudget = Math.round((monthTotalPhp * split.allowance) / 100)
 
   const currentRate = fx.rates[currency] ?? 58.42
+  const alertOn = alert.enabled && alert.currency === currency
+  const alertThreshold = alert.currency === currency && alert.threshold > 0 ? alert.threshold : round2(currentRate)
+  const alertRate = fx.rates[alert.currency] ?? 0
+  const alertReached = alert.enabled && fx.status === 'live' && alert.threshold > 0 && alertRate >= alert.threshold
+  const hasLastMonthBills = items.some((i) => i.paid && i.paidAt && monthKey(new Date(i.paidAt)) < monthKey())
   const previewPhp = Math.max(0, round2((Number(sendAmt) - Number(feeStr || 0)) * currentRate))
 
   function handleSavePadala(e: React.FormEvent) {
@@ -239,83 +225,8 @@ export function SenderWorkspace({
     window.setTimeout(() => setSmsLoggedNotice(null), 4000)
   }
 
-  // Weekly Proof digest text
-  const baseDigest = useMemo(
-    () =>
-      buildDigest(
-        {
-          familyName,
-          monthTotalPhp,
-          padalas,
-          items,
-          split,
-          midRates: fx.rates,
-          synced: Boolean(user),
-        },
-        digestLang,
-      ),
-    [familyName, monthTotalPhp, padalas, items, split, fx.rates, digestLang, user],
-  )
-
-  const fullVerifyUrl = snapshot ? buildVerifyShareUrl(snapshot.verifyUrl) : null
-  const synced = Boolean(user)
-  const shareableDigest = appendVerifyLink(baseDigest, fullVerifyUrl, digestLang, synced)
-
-
-  async function handleExportCsv() {
-    setExportNotice(null)
-    try {
-      const from = await exportHouseholdCsv(synced, {
-        householdName: familyName,
-        currency,
-        remittances: padalas,
-        bills: items,
-        split,
-      })
-      setExportNotice(from === 'server' ? 'CSV downloaded from your synced household.' : 'CSV downloaded from this device (local demo).')
-    } catch (err) {
-      setExportNotice(err instanceof Error ? err.message : 'Could not export CSV')
-    }
-    window.setTimeout(() => setExportNotice(null), 5000)
-  }
-
-async function handleGenerateLink() {
-    setSnapBusy(true)
-    setSnapError(null)
-    try {
-      const res = await onCreateVerifiedLink(digestLang)
-      setSnapshot(res)
-    } catch (err) {
-      setSnapError(err instanceof Error ? err.message : 'Could not create verified link')
-    } finally {
-      setSnapBusy(false)
-    }
-  }
-
-  async function handleCopyDigest() {
-    let textToCopy = shareableDigest
-    if (!snapshot) {
-      setSnapBusy(true)
-      try {
-        const res = await onCreateVerifiedLink(digestLang)
-        setSnapshot(res)
-        const url = buildVerifyShareUrl(res.verifyUrl)
-        textToCopy = appendVerifyLink(baseDigest, url, digestLang, synced)
-      } catch {
-        // Fallback to plain digest if link creation fails
-      } finally {
-        setSnapBusy(false)
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(textToCopy)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2600)
-    } catch {
-      // Clipboard blocked in some headless browsers
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2600)
-    }
+  function handleExportCsv() {
+    downloadCsv(buildHouseholdCsv({ householdName: familyName, currency, remittances: padalas, bills: items, split }))
   }
 
   return (
@@ -349,9 +260,16 @@ async function handleGenerateLink() {
           onClick={() => onSubTab('proof')}
           data-testid="subtab-proof"
         >
-          Weekly Proof
+          Share
         </button>
       </div>
+
+      {alertReached && (
+        <p className="sync-banner" role="status">
+          1 {alert.currency} is now ₱{num(alertRate, rateDigits(alertRate))}, at or above your target of ₱
+          {num(alert.threshold, rateDigits(alert.threshold))}.
+        </p>
+      )}
 
       {/* ==================== TAB 1: OVERVIEW ==================== */}
       {subTab === 'overview' && (
@@ -464,7 +382,13 @@ async function handleGenerateLink() {
                 {historyOpen ? 'Hide transfer history' : `Transfer history (${padalas.length})`}
               </button>
               <span className="muted">
-                {user ? 'Synced with family' : 'Private on this device'}
+                {demo ? (
+                  'Demo. Nothing here is saved.'
+                ) : (
+                  <button type="button" className="btn-link-subtle" onClick={onOpenNotebook} data-testid="backup-status">
+                    {notebook.lastBackupAt ? `Backed up ${shortDate(notebook.lastBackupAt)}` : 'Only on this phone. Save a backup'}
+                  </button>
+                )}
               </span>
             </div>
 
@@ -501,6 +425,22 @@ async function handleGenerateLink() {
           </section>
 
           <section className="card checklist-card">
+            {hasLastMonthBills && (
+              <div className="inline-drawer" data-testid="new-month">
+                <p style={{ margin: 0 }}>
+                  Some bills were paid last month. Start {monthLabel()} to mark every item unpaid again. This removes their
+                  payment references and receipt photos, so save a backup first if you want to keep them.
+                </p>
+                <div className="drawer-foot">
+                  <button type="button" className="btn-ghost btn-sm" onClick={onOpenNotebook}>
+                    Save a backup
+                  </button>
+                  <button type="button" className="btn-primary btn-sm" onClick={onStartMonth} data-testid="start-month">
+                    Start new month
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="section-head">
               <div>
                 <p className="eyebrow">Bills Checklist</p>
@@ -562,6 +502,7 @@ async function handleGenerateLink() {
               </form>
             )}
 
+            {bills.length === 0 && <p className="muted">No bills yet. Add electricity, water, tuition, or rent.</p>}
             <ul className="calm-bill-list">
               {bills.map((b) => (
                 <li key={b.id} className={'calm-bill-row' + (b.paid ? ' is-paid' : '')}>
@@ -592,7 +533,7 @@ async function handleGenerateLink() {
                           onClick={() => setViewingProof(b)}
                           data-testid={'verified-pill-' + b.id}
                         >
-                          ✓ Verified Paid{b.receiptImage ? ' 📎' : ''}
+                          ✓ Paid{b.receiptImage ? ' 📎' : ''}
                         </button>
                         <button
                           type="button"
@@ -696,7 +637,7 @@ async function handleGenerateLink() {
           <section className="card">
             <div className="section-head">
               <div>
-                <p className="eyebrow">Live Rate &amp; Best Way to Send</p>
+                <p className="eyebrow">Today&apos;s Rate &amp; Best Way to Send</p>
                 <h2>
                   1 {currency} = <span className="mono">₱{num(currentRate, rateDigits(currentRate))}</span>
                 </h2>
@@ -732,7 +673,7 @@ async function handleGenerateLink() {
                 <div key={q.name} className={'provider-card' + (idx === 0 ? ' is-best' : '')}>
                   <div className="provider-head">
                     <strong>{q.name}</strong>
-                    {idx === 0 && <span className="verified-pill">Best value</span>}
+                    {idx === 0 && <span className="verified-pill">Best estimate</span>}
                   </div>
                   <div className="provider-net mono">{php(q.netPhp, true)}</div>
                   <p className="muted">
@@ -742,21 +683,30 @@ async function handleGenerateLink() {
               ))}
             </div>
 
+            <p className="muted" style={{ marginTop: 10 }}>
+              Provider amounts are estimates from typical fees, not live quotes. Check the provider before sending.{' '}
+              {fx.status === 'live' ? 'Rates are updated once a day.' : `Offline: using ${fx.updatedAt ? 'saved' : OFFLINE_RATES_AS_OF} rates.`}{' '}
+              <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">
+                Rates By Exchange Rate API
+              </a>
+            </p>
+
             <div className="alert-strip">
               <label className="alert-toggle">
                 <input
                   type="checkbox"
-                  checked={alert.enabled}
-                  onChange={(e) => onAlert({ ...alert, enabled: e.target.checked, currency })}
+                  checked={alertOn}
+                  onChange={(e) => onAlert({ enabled: e.target.checked, currency, threshold: alertThreshold })}
                 />
-                <span>Notify me when 1 {currency} reaches</span>
+                <span>Show a notice in the app when 1 {currency} reaches</span>
               </label>
               <input
                 type="number"
                 step="0.1"
                 className="alert-input mono"
-                value={alert.threshold}
-                onChange={(e) => onAlert({ ...alert, threshold: Number(e.target.value) || currentRate, currency })}
+                aria-label="Target rate in pesos"
+                value={alertThreshold}
+                onChange={(e) => onAlert({ enabled: alertOn, currency, threshold: Number(e.target.value) || round2(currentRate) })}
               />
               <span className="muted">PHP</span>
             </div>
@@ -833,99 +783,31 @@ async function handleGenerateLink() {
         </div>
       )}
 
-      {/* ==================== TAB 3: WEEKLY PROOF ==================== */}
+      {/* ==================== TAB 3: SHARE ==================== */}
       {subTab === 'proof' && (
         <div className="calm-stack" data-testid="panel-proof">
+          <ShareUpdate
+            notebook={notebook}
+            demo={demo}
+            monthTotalPhp={monthTotalPhp}
+            rates={fx.rates}
+            onLang={onDigestLang}
+            onShared={onShared}
+            onReceive={onReceive}
+          />
+
           <section className="card">
-            <div className="section-head">
-              <div>
-                <p className="eyebrow">Verified Weekly Summary</p>
-                <h2>Share tamper-proof numbers with your family</h2>
-              </div>
-              <div className="lang-toggle" role="group" aria-label="Summary language">
-                <button
-                  type="button"
-                  className={digestLang === 'en' ? 'is-active' : ''}
-                  onClick={() => onDigestLang('en')}
-                  data-testid="lang-en"
-                >
-                  English
-                </button>
-                <button
-                  type="button"
-                  className={digestLang === 'tl' ? 'is-active' : ''}
-                  onClick={() => onDigestLang('tl')}
-                  data-testid="lang-tl"
-                >
-                  Tagalog
-                </button>
-              </div>
-            </div>
-
-            <p className="muted" style={{ marginTop: 4, marginBottom: 14 }}>
-              Plain text in Messenger or Viber can be edited before sending. Create a verified link so anyone can tap to confirm the exact numbers, timestamps, and receipt photos.
-            </p>
-
-            <pre className="digest-box" data-testid="digest-preview">{shareableDigest}</pre>
-
-            {snapError && <p className="form-error">{snapError}</p>}
-
+            <p className="eyebrow">Spreadsheet</p>
+            <h2>Export your records</h2>
             <div className="proof-actions">
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => void handleGenerateLink()}
-                disabled={snapBusy}
-                data-testid="create-verified-link"
-              >
-                {snapBusy ? 'Creating link…' : 'Create Verified Link'}
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => void handleCopyDigest()}
-                disabled={snapBusy}
-                data-testid="copy-digest-btn"
-              >
-                {copied ? '✓ Copied for Messenger / Viber' : 'Copy for Messenger / Viber'}
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => void handleExportCsv()}
-                data-testid="export-csv-btn"
-              >
+              <button type="button" className="btn-secondary" onClick={handleExportCsv} data-testid="export-csv-btn">
                 Export CSV
               </button>
             </div>
-            {exportNotice && (
-              <p className="aside-note" role="status" data-testid="export-csv-notice" style={{ marginTop: 8 }}>
-                {exportNotice}
-              </p>
-            )}
-
-            {snapshot && (
-              <div className="verified-link-box" data-testid="verified-link-box">
-                <div>
-                  <span className="verified-pill">
-                    {synced ? '✓ Verified Link Ready' : 'Local Preview Link (device-only until hosted)'} · Code {snapshot.shortHash}
-                  </span>
-                  <p className="mono verified-url">{buildVerifyShareUrl(snapshot.verifyUrl)}</p>
-                </div>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => onOpenVerify(snapshot.id)}
-                  data-testid="open-verified-page"
-                >
-                  Open Verified Page →
-                </button>
-              </div>
-            )}
           </section>
 
           <section className="card">
-            <p className="eyebrow">Accountability</p>
+            <p className="eyebrow">History on this phone</p>
             <h2>Recent Activity</h2>
             {activity.length === 0 ? (
               <p className="muted" style={{ marginTop: 8 }}>
@@ -968,6 +850,7 @@ async function handleGenerateLink() {
           paidBy={viewingProof.paidBy}
           paidAt={viewingProof.paidAt}
           image={viewingProof.receiptImage}
+          photoElsewhere={viewingProof.photoElsewhere}
           onClose={() => setViewingProof(null)}
         />
       )}

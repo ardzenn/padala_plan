@@ -3,12 +3,12 @@ import { BrandMark } from './BrandMark'
 
 export function LandingPage({
   onGetStarted,
-  onLogin,
+  onReceive,
   onTryDemo,
   onOpenHelp,
 }: {
   onGetStarted: () => void
-  onLogin: () => void
+  onReceive: () => void
   onTryDemo: () => void
   onOpenHelp: () => void
 }) {
@@ -33,7 +33,7 @@ export function LandingPage({
 
           <nav className="landing-links" aria-label="Primary">
             <a href="#how-it-works">How it works</a>
-            <a href="#pricing">Pricing</a>
+            <a href="#your-data">Your data</a>
             <button type="button" className="landing-link-btn" onClick={onOpenHelp} data-testid="landing-help">
               Help Center
             </button>
@@ -41,11 +41,11 @@ export function LandingPage({
 
           <div className="landing-nav-actions">
             <TextSizeControl variant="compact" />
-            <button type="button" className="btn-ghost" onClick={onLogin} data-testid="landing-login">
-              Log in
+            <button type="button" className="btn-ghost" onClick={onReceive} data-testid="landing-receive">
+              I have a link
             </button>
             <button type="button" className="btn-primary" onClick={onGetStarted} data-testid="landing-get-started">
-              Get Started Free
+              Start free
             </button>
           </div>
         </div>
@@ -57,24 +57,27 @@ export function LandingPage({
             <span className="landing-badge">Built for OFWs &amp; families in the Philippines</span>
             <h1>Know where every peso of your padala goes.</h1>
             <p className="landing-sub">
-              Track remittances, bills, and family savings with verifiable receipt proof — without ever sharing your bank password.
+              Track remittances, bills, and ipon on your phone, then send your family an update on Messenger or Viber.
             </p>
             <div className="landing-cta-row">
               <button type="button" className="btn-primary btn-lg" onClick={onGetStarted} data-testid="hero-get-started">
-                Get Started Free
+                Start free
               </button>
               <button type="button" className="btn-secondary btn-lg" onClick={onTryDemo} data-testid="hero-try-demo">
                 Try Interactive Demo
               </button>
+              <button type="button" className="btn-secondary btn-lg" onClick={onReceive} data-testid="hero-receive">
+                I received a link
+              </button>
             </div>
-            <p className="landing-footnote">No bank logins required. Works on any phone or computer.</p>
+            <p className="landing-footnote">No account. No bank login. Works offline after your first visit.</p>
           </div>
 
           <div className="landing-preview" aria-label="Example PadalaPlan summary">
             <div className="preview-card">
               <div className="preview-top">
                 <span className="preview-label">This Month&apos;s Padala</span>
-                <span className="verified-pill">✓ Verified by PadalaPlan</span>
+                <span className="verified-pill">Example</span>
               </div>
               <div className="preview-amount mono">₱62,209</div>
               <div className="preview-split">
@@ -97,14 +100,14 @@ export function LandingPage({
                     <strong>Meralco Electricity</strong>
                     <span className="muted">GCash Ref #884129 · Marked by Mom</span>
                   </div>
-                  <span className="status-chip is-paid">Verified Paid</span>
+                  <span className="status-chip is-paid">Paid</span>
                 </div>
                 <div className="preview-row">
                   <div>
                     <strong>Water Utility (Maynilad)</strong>
-                    <span className="muted">Maya #552910 · Receipt attached</span>
+                    <span className="muted">Maya #552910 · Marked by Mom</span>
                   </div>
-                  <span className="status-chip is-paid">Verified Paid</span>
+                  <span className="status-chip is-paid">Paid</span>
                 </div>
                 <div className="preview-row">
                   <div>
@@ -122,9 +125,9 @@ export function LandingPage({
           <div className="trust-strip-inner">
             <span>Zero bank logins</span>
             <span className="trust-dot" aria-hidden="true">·</span>
-            <span>Encrypted passwords</span>
+            <span>No account or password</span>
             <span className="trust-dot" aria-hidden="true">·</span>
-            <span>Private by default</span>
+            <span>Saved on your phone</span>
             <span className="trust-dot" aria-hidden="true">·</span>
             <span>Works on any phone</span>
             <span className="trust-dot" aria-hidden="true">·</span>
@@ -147,65 +150,38 @@ export function LandingPage({
             </article>
             <article className="step-card">
               <span className="step-num">2</span>
-              <h3>Family marks bills paid with proof</h3>
+              <h3>Your family marks bills paid</h3>
               <p>
-                Your family in the Philippines gets a simple checklist. When they pay a bill, they tap Mark Paid, add the reference #, and attach a receipt photo.
+                They open your link and get a simple checklist in English or Tagalog. When they pay a bill, they tap Mark Paid and add the reference number.
               </p>
             </article>
             <article className="step-card">
               <span className="step-num">3</span>
-              <h3>Share one verified link</h3>
+              <h3>Send updates in your chat</h3>
               <p>
-                Generate a read-only weekly link for Messenger or Viber. Every number, timestamp, and receipt comes straight from the locked record.
+                Send an update link on Messenger or Viber. Your family sends one back, and your notebook adds what they paid.
               </p>
             </article>
           </div>
         </section>
 
-        <section className="landing-section" id="pricing">
+        <section className="landing-section" id="your-data">
           <div className="landing-section-head">
-            <p className="eyebrow">Transparent pricing</p>
-            <h2>Start free. Upgrade only when your household grows.</h2>
+            <p className="eyebrow">Free, with no account</p>
+            <h2>Your records stay on your phone.</h2>
           </div>
-          <div className="pricing-grid">
-            <article className="price-card">
-              <p className="price-tier">Free Personal</p>
-              <div className="price-fig">
-                <strong className="mono">₱0</strong>
-                <span>forever</span>
-              </div>
-              <p className="muted">Everything you need to track monthly padala, bills, and verified summaries.</p>
-              <ul className="price-list">
-                <li>Unlimited manual &amp; SMS remittance logs</li>
-                <li>Bills checklist with reference # &amp; receipt photos</li>
-                <li>Verified weekly links with receipt proof</li>
-                <li>CSV export of padala, bills &amp; monthly split</li>
-                <li>Family invite codes for multi-device sync</li>
-              </ul>
-              <button type="button" className="btn-secondary" onClick={onGetStarted}>
-                Start Free
-              </button>
+          <div className="steps-grid">
+            <article className="step-card">
+              <h3>No sign-up</h3>
+              <p>There is no password to remember and no online database holding your family&apos;s money records.</p>
             </article>
-
-            <article className="price-card price-card-featured">
-              <div className="price-card-top">
-                <p className="price-tier">OFW Family Plan</p>
-                <span className="verified-pill">Most Popular</span>
-              </div>
-              <div className="price-fig">
-                <strong className="mono">₱199</strong>
-                <span>/ month</span>
-              </div>
-              <p className="muted">Planned paid plan for larger households. Free for everyone during the beta.</p>
-              <ul className="price-list">
-                <li>Everything in Free Personal</li>
-                <li>Multi-currency rate alerts across 18 OFW corridors</li>
-                <li>Activity history of who logged or paid what</li>
-                <li>CSV export of padala, bills &amp; monthly split</li>
-              </ul>
-              <button type="button" className="btn-primary" onClick={onGetStarted}>
-                Get Started Free
-              </button>
+            <article className="step-card">
+              <h3>You choose who sees it</h3>
+              <p>Updates go only where you send them. Anyone with the link can read it, so share it only with family.</p>
+            </article>
+            <article className="step-card">
+              <h3>You keep the backup</h3>
+              <p>Save a backup file now and then. If your phone is lost, that file is how you get your records back.</p>
             </article>
           </div>
         </section>
@@ -228,10 +204,10 @@ export function LandingPage({
               Terms
             </a>
             <a className="landing-link-btn" href="/account-deletion">
-              Delete account
+              Delete data
             </a>
-            <button type="button" className="landing-link-btn" onClick={onLogin}>
-              Log in
+            <button type="button" className="landing-link-btn" onClick={onReceive}>
+              I have a link
             </button>
           </div>
         </div>
